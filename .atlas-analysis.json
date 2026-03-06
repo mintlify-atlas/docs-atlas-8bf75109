@@ -1,0 +1,69 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "coderlm",
+  "projectDescription": "Transform any coding agent into an RLM with strategic file discovery and context management",
+  "theme": "aspen",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get Started",
+        "pages": [
+          "introduction",
+          "installation",
+          "quickstart"
+        ]
+      },
+      {
+        "group": "Core Concepts",
+        "pages": [
+          "concepts/how-it-works",
+          "concepts/rlm-pattern",
+          "concepts/context-guards"
+        ]
+      },
+      {
+        "group": "CLI Reference",
+        "pages": [
+          "cli/command-reference",
+          "cli/configuration"
+        ]
+      },
+      {
+        "group": "Supported Agents",
+        "pages": [
+          "agents/overview",
+          "agents/codex",
+          "agents/gemini",
+          "agents/claude",
+          "agents/custom-agents"
+        ]
+      },
+      {
+        "group": "Guides",
+        "pages": [
+          "guides/use-cases",
+          "guides/examples",
+          "guides/best-practices",
+          "guides/troubleshooting"
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "RLM (Recursive Language Model) pattern for strategic codebase exploration",
+    "Automatic context guard truncation prevents output flooding",
+    "Multi-agent support: Codex, Gemini, Claude, or any CLI agent",
+    "Recursive decomposition for large codebases",
+    "Bundled bashrlm.sh with intelligent command wrapping"
+  ],
+  "publicApiSurface": [
+    "coderlm <agent> --prompt <file>",
+    "--max-depth N",
+    "--allowedTools TOOLS",
+    "bashrlm.sh context guards",
+    "Recursive sub-agent spawning"
+  ]
+}
