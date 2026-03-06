@@ -1,0 +1,341 @@
+---
+title: "Custom Agents"
+description: "Using any CLI agent with coderlm"
+icon: "terminal"
+---
+
+coderlm supports any command-line coding agent that accepts prompts as arguments. If your agent isn't Codex, Gemini, or Claude, it's treated as a custom agent.
+
+## How Custom Agents Work
+
+For unrecognized agent commands, coderlm uses a generic invocation pattern:
+
+```bash
+<your-agent-command> "<combined_prompt>"
+```
+
+The entire prompt (including RLM system instructions and task reference) is passed as a single argument.
+
+## Requirements
+
+Your custom agent must:
+
+1. **Accept prompts via CLI arguments**: The agent should process text passed as command-line arguments
+2. **Support non-interactive execution**: Must run to completion without user input
+3. **Have bash tool access**: Should be able to run shell commands (`fd`, `rg`, `cat`, etc.)
+4. **Be in PATH**: The command must be executable from your shell
+
+<Note>
+  Custom agents inherit `BASH_ENV` pointing to `bashrlm.sh`, so context guards are automatically active.
+</Note>
+
+## Basic Usage
+
+### Example: Proprietary Agent
+
+```bash
+echo "Find all deprecated API calls" > task.txt
+coderlm my-custom-agent --prompt task.txt
+```
+
+coderlm will invoke:
+
+```bash
+my-custom-agent "<instructions>\n...RLM system prompt...\n</instructions>\n<task>\nYour task is stored in this file: task.txt\nRead it first: cat 'task.txt'\n</task>"
+```
+
+### Example: Agent with Arguments
+
+If your agent requires additional flags, quote the entire command:
+
+```bash
+coderlm "my-agent --model gpt-4 --mode auto" --prompt task.txt
+```
+
+<Tip>
+  **Quote commands with spaces**: Ensures coderlm treats the entire string as the agent command.
+</Tip>
+
+## Recursive Sub-agent Support
+
+Whether your custom agent supports recursive sub-agents depends on its capabilities:
+
+### If Your Agent Supports Recursion
+
+You can use `--max-depth` to enable decomposition:
+
+```bash
+coderlm my-recursive-agent --prompt task.txt --max-depth 3
+```
+
+The agent will need to:
+1. Recognize when to decompose tasks
+2. Create temporary task files
+3. Call itself via `coderlm my-recursive-agent --prompt <new-task> --max-depth N-1`
+
+### If Your Agent Does Not Support Recursion
+
+Use `--max-depth 1` (or omit it, as it defaults to 1 for custom agents):
+
+```bash
+coderlm my-simple-agent --prompt task.txt --max-depth 1
+```
+
+The agent processes everything in a single pass, similar to Claude.
+
+<Warning>
+  If your agent doesn't support decomposition, limit tasks to manageable file sets (under 20 files).
+</Warning>
+
+## Example Custom Agents
+
+### Python-based Agent
+
+```bash
+# Create a wrapper script
+cat > ~/bin/my-python-agent << 'EOF'
+#!/bin/bash
+python3 /path/to/agent.py "$1"
+EOF
+chmod +x ~/bin/my-python-agent
+
+# Use with coderlm
+echo "Analyze code quality in src/" > task.txt
+coderlm my-python-agent --prompt task.txt
+```
+
+### LLM with OpenRouter
+
+```bash
+cat > ~/bin/openrouter-agent << 'EOF'
+#!/bin/bash
+curl -s https://openrouter.ai/api/v1/chat/completions \
+  -H "Authorization: Bearer $OPENROUTER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"model\": \"anthropic/claude-3-opus\", \"messages\": [{\"role\": \"user\", \"content\": \"$1\"}]}"
+EOF
+chmod +x ~/bin/openrouter-agent
+
+echo "Find security vulnerabilities" > task.txt
+coderlm openrouter-agent --prompt task.txt
+```
+
+### Local Ollama Model
+
+```bash
+cat > ~/bin/ollama-agent << 'EOF'
+#!/bin/bash
+ollama run codellama "$1"
+EOF
+chmod +x ~/bin/ollama-agent
+
+echo "Refactor error handling in src/api/" > task.txt
+coderlm ollama-agent --prompt task.txt
+```
+
+## Combined Prompt Structure
+
+Custom agents receive this combined prompt:
+
+```text
+<instructions>
+You are an RLM (Recursive Language Model). You answer queries about a codebase
+by discovering and exploring files through tool use...
+
+[Full system prompt with RLM strategy, tools, constraints]
+</instructions>
+
+<task>
+Your task is stored in this file: task.txt
+Read it first: cat "task.txt"
+</task>
+```
+
+Your agent should:
+1. Parse the `<task>` section to find the task file path
+2. Read the task file using the provided command
+3. Follow the RLM strategy from `<instructions>`
+4. Use bash tools for file discovery and exploration
+
+## Context Guards
+
+All custom agents benefit from automatic context guards via `bashrlm.sh`:
+
+- High-output commands (`cat`, `rg`, `jq`, etc.) are automatically truncated
+- Truncation shows first and last portions: `[TRUNCATED — showing 2000 of 50000 chars]`
+- File redirects bypass truncation: `cat large.json > /tmp/data.json`
+
+<Info>
+  Context guards prevent your agent from flooding its own context window with oversized command outputs.
+</Info>
+
+## Testing Your Custom Agent
+
+### Dry Run Mode
+
+Test the invocation without executing:
+
+```bash
+coderlm my-agent --prompt task.txt --dry-run
+```
+
+This outputs the exact command that would be executed, separated by null bytes.
+
+### Manual Testing
+
+Test your agent directly with a sample prompt:
+
+```bash
+cat > test-prompt.txt << 'EOF'
+<instructions>
+You are an RLM. Discover files using fd and rg, then analyze.
+</instructions>
+<task>
+Your task is stored in this file: task.txt
+Read it first: cat "task.txt"
+</task>
+EOF
+
+my-agent "$(cat test-prompt.txt)"
+```
+
+## Capabilities Checklist
+
+Ensure your custom agent supports:
+
+- ✅ Non-interactive execution
+- ✅ Bash command execution (`fd`, `rg`, `cat`, `head`, `jq`, etc.)
+- ✅ Reading files via CLI tools
+- ✅ Processing multi-line prompts with newlines and special characters
+- ⚠️ (Optional) Recursive self-invocation for decomposition
+- ⚠️ (Optional) Temporary file creation in `/tmp/`
+
+## Common Patterns
+
+### Agent with Config File
+
+```bash
+cat > ~/bin/my-agent << 'EOF'
+#!/bin/bash
+my-tool --config ~/.my-agent.yml process-prompt "$1"
+EOF
+chmod +x ~/bin/my-agent
+
+coderlm my-agent --prompt task.txt
+```
+
+### Agent with Model Selection
+
+```bash
+# Inline model flag
+coderlm "my-agent --model gpt-4-turbo" --prompt task.txt
+
+# Or via wrapper
+cat > ~/bin/my-agent-gpt4 << 'EOF'
+#!/bin/bash
+my-agent --model gpt-4-turbo "$1"
+EOF
+chmod +x ~/bin/my-agent-gpt4
+
+coderlm my-agent-gpt4 --prompt task.txt
+```
+
+### Agent with Environment Variables
+
+```bash
+cat > ~/bin/my-agent << 'EOF'
+#!/bin/bash
+export MODEL="claude-3-opus"
+export API_KEY="$MY_AGENT_API_KEY"
+my-tool run "$1"
+EOF
+chmod +x ~/bin/my-agent
+
+coderlm my-agent --prompt task.txt
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Agent command not found">
+    Ensure the command is in your `PATH`:
+    ```bash
+    which my-agent
+    # If not found, add the directory to PATH:
+    export PATH="$HOME/bin:$PATH"
+    ```
+  </Accordion>
+
+  <Accordion title="Agent receives malformed prompt">
+    Check how your agent parses arguments. Some agents may need prompts via stdin instead:
+    ```bash
+    cat > ~/bin/my-agent-wrapper << 'EOF'
+    #!/bin/bash
+    echo "$1" | my-agent process
+    EOF
+    ```
+  </Accordion>
+
+  <Accordion title="Context guards not working">
+    Verify `BASH_ENV` is set correctly:
+    ```bash
+    echo $BASH_ENV
+    # Should point to bashrlm.sh
+    ```
+  </Accordion>
+
+  <Accordion title="Recursive calls failing">
+    Ensure your agent can:
+    1. Create temp files in `/tmp/`
+    2. Execute `coderlm <agent> --prompt <file> --max-depth N-1`
+    3. Parse and aggregate sub-agent results
+  </Accordion>
+
+  <Accordion title="Special characters in prompt breaking">
+    Use proper quoting in your wrapper script:
+    ```bash
+    #!/bin/bash
+    my-agent "$1"  # Double quotes preserve special chars
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Performance Considerations
+
+### Startup Time
+
+Custom agents with heavy dependencies may have slow startup:
+
+- **Python agents**: Consider using `pypy` or `mypyc` compilation
+- **Node agents**: Use `bun` instead of `node` for faster startup
+- **Container agents**: Pre-pull images to avoid download delays
+
+### Sub-agent Overhead
+
+If your agent supports recursion, spawning many sub-agents can be slow:
+
+- Reduce `--max-depth` to limit decomposition levels
+- Optimize agent startup time
+- Consider parallelizing sub-agent calls if your agent supports it
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="RLM Pattern" icon="diagram-project" href="/concepts/rlm-pattern">
+  Understand how agents should decompose tasks.
+</Card>
+
+<Card title="Context Guards" icon="shield" href="/concepts/context-guards">
+  Learn about automatic output truncation.
+</Card>
+
+<Card title="CLI Reference" icon="terminal" href="/cli/command-reference">
+  Explore all coderlm command options.
+</Card>
+
+<Card title="Best Practices" icon="star" href="/guides/best-practices">
+  Optimize your custom agent integration.
+</Card>
+
+</CardGroup>

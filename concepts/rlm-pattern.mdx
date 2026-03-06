@@ -1,0 +1,347 @@
+---
+title: 'The RLM Pattern'
+description: 'Discover, explore, decompose, and aggregate: the four-phase workflow for processing large codebases'
+icon: 'diagram-project'
+---
+
+The RLM (Recursive Language Model) pattern is a systematic workflow that enables AI coding agents to process codebases of any size without exhausting their context windows. Instead of reading all files upfront, agents use shell tools to discover and explore strategically, then decompose large tasks into recursive sub-agent calls.
+
+## The Four Phases
+
+<AccordionGroup>
+  <Accordion title="Phase 1: Discover" icon="magnifying-glass">
+    Before doing any analysis, the agent discovers what it's working with using lightweight shell tools:
+
+    ### File Discovery Tools
+
+    ```bash
+    # Find files by name/pattern (faster than find)
+    fd 'test.*\.ts$' src/
+
+    # Understand directory structure
+    eza --tree src/ --level 2
+
+    # List files matching a pattern
+    fd '\.tsx?$' --type f
+    ```
+
+    ### Content Discovery Tools
+
+    ```bash
+    # Search file contents by pattern
+    rg 'function.*authenticate' --type ts
+
+    # Structural code search (AST-aware)
+    ast-grep --pattern 'class $NAME extends Component' src/
+
+    # Count lines to gauge scope
+    fd '\.ts$' src/ --exec wc -l {} \; | awk '{s+=$1} END {print s}'
+    ```
+
+    <Note>
+      The system prompt emphasizes: "Do NOT read all files into context — peek strategically."
+    </Note>
+
+    From the system prompt (src/coderlm:93-100):
+
+    ```text
+    ### 1. DISCOVER AND EXPLORE
+    Before doing any analysis, discover what you're working with:
+    - Use fd or find to locate files relevant to your task
+    - Use eza --tree or fd to understand directory structure
+    - Check file count and sizes (wc -l) to gauge scope
+    - Sample a few files with head to understand structure and conventions
+    - Use rg to scan for patterns relevant to your task
+    - Do NOT read all files into context — peek strategically
+    ```
+  </Accordion>
+
+  <Accordion title="Phase 2: Explore" icon="telescope">
+    Once relevant files are discovered, the agent explores strategically using targeted reads:
+
+    ### Sampling Strategies
+
+    ```bash
+    # Read first 50 lines to understand structure
+    head -n 50 src/services/auth.ts
+
+    # Read last 50 lines to see exports
+    tail -n 50 src/index.ts
+
+    # Read specific line range
+    sed -n '100,150p' src/api/routes.ts
+
+    # Count lines before reading
+    wc -l src/utils/parser.ts  # Check size first
+    ```
+
+    ### Structured Data Queries
+
+    ```bash
+    # Query JSON files
+    jq '.scripts.build' package.json
+
+    # Query CSV files
+    qsv select name,version dependencies.csv | qsv search 'react'
+
+    # Grep for specific patterns
+    grep -n "export class" src/models/*.ts
+    ```
+
+    <Info>
+      Context guards automatically truncate large outputs, showing head+tail with the middle omitted. Agents learn to narrow their queries when truncation occurs.
+    </Info>
+
+    ### Pattern from System Prompt
+
+    From src/coderlm:115-120:
+
+    ```text
+    ### 3. ITERATE AND BUILD UP
+    - Write small commands, observe outputs, then decide next steps
+    - Save intermediate findings to temp files to accumulate results across steps
+    - String matching (rg) finds WHERE things are; sub-agents understand WHAT things mean
+    - When results seem wrong or empty, reconsider your approach before continuing
+    ```
+  </Accordion>
+
+  <Accordion title="Phase 3: Decompose" icon="sitemap">
+    For large file sets (over 20 files), agents decompose the task into recursive sub-agent calls. Each sub-agent gets its own context window and can handle substantial file sets independently.
+
+    ### Recursive Sub-Agent Pattern
+
+    From the system prompt (src/coderlm:102-113):
+
+    ```bash
+    ### 2. DECOMPOSE FOR LARGE FILE SETS
+    For large file sets (over 20 files), break the work into sub-tasks using 
+    recursive sub-agent calls:
+      _f=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+      printf '%s' '<sub-task>' > "$_f"
+      coderlm ${agent} --prompt "$_f" --max-depth $((max_depth - 1))
+
+    Decomposition strategies:
+    - By directory: tell sub-agents to focus on specific directories
+    - By concern: split "find bugs" into "find null-safety issues", 
+      "find error handling issues", etc.
+    - By scope: for very large codebases, partition into manageable regions 
+      per sub-agent
+    ```
+
+    ### Decomposition Strategies
+
+    <Tabs>
+      <Tab title="By Directory">
+        ```bash
+        # Create sub-tasks for each major directory
+        for dir in src/api src/services src/utils; do
+          _f=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+          echo "Find all TODO comments in $dir/" > "$_f"
+          coderlm codex --prompt "$_f" --max-depth 2
+        done
+        ```
+      </Tab>
+      <Tab title="By Concern">
+        ```bash
+        # Split bug hunting into specific categories
+        _f1=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+        echo "Find null-safety issues in src/" > "$_f1"
+        coderlm codex --prompt "$_f1" --max-depth 2
+
+        _f2=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+        echo "Find error handling issues in src/" > "$_f2"
+        coderlm codex --prompt "$_f2" --max-depth 2
+        ```
+      </Tab>
+      <Tab title="By Scope">
+        ```bash
+        # Partition large codebase into regions
+        _f=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+        echo "Analyze authentication logic (src/auth/, src/services/auth*.ts)" > "$_f"
+        coderlm codex --prompt "$_f" --max-depth 2
+        ```
+      </Tab>
+    </Tabs>
+
+    ### Recursion Budget
+
+    The `--max-depth` flag controls recursion depth:
+
+    ```bash
+    # Default: max-depth 3
+    coderlm codex --prompt task.txt
+
+    # Limit recursion to 2 levels
+    coderlm codex --prompt task.txt --max-depth 2
+
+    # Disable recursion
+    coderlm codex --prompt task.txt --max-depth 1
+    ```
+
+    <Warning>
+      Each sub-agent call decrements the recursion budget. When `max-depth` reaches 1, the agent must complete the task without further decomposition.
+    </Warning>
+
+    From the system prompt (src/coderlm:126-130):
+
+    ```text
+    ## Constraints
+    - Recursion budget: max-depth=${max_depth} (current depth uses 1)
+    - Don't read all files at once — peek strategically, then go deeper where needed
+    - Prefer rg/sg over reading entire files when searching for specific patterns
+    - Minimize redundant work — if a sub-agent already analyzed something, use its results
+    ```
+  </Accordion>
+
+  <Accordion title="Phase 4: Aggregate" icon="layer-group">
+    After sub-agents complete (or if no decomposition was needed), the agent aggregates findings into a coherent final answer.
+
+    ### Aggregation Guidelines
+
+    From the system prompt (src/coderlm:121-124):
+
+    ```text
+    ### 4. AGGREGATE AND ANSWER
+    - Combine sub-agent results and your own findings into a coherent final answer
+    - Explicitly address the original query — don't just dump raw findings
+    - If sub-agents returned partial answers, synthesize them
+    ```
+
+    ### Intermediate Results Pattern
+
+    ```bash
+    # Save findings to temp files
+    rg 'TODO' src/api/ > /tmp/api_todos.txt
+    rg 'TODO' src/services/ > /tmp/services_todos.txt
+
+    # Aggregate results
+    cat /tmp/api_todos.txt /tmp/services_todos.txt | \
+      sort | uniq -c | sort -rn
+    ```
+
+    <Info>
+      Redirecting to files bypasses context guards automatically, allowing agents to accumulate full results across multiple steps.
+    </Info>
+  </Accordion>
+</AccordionGroup>
+
+## Why Shell Tools Instead of Reading Files?
+
+The RLM pattern prioritizes shell tools over reading entire files because:
+
+<CardGroup cols={2}>
+  <Card title="Context Efficiency" icon="memory">
+    Shell tools return only relevant excerpts, not entire file contents. A `rg` search showing 5 matches across 100 files uses far less context than reading all 100 files.
+  </Card>
+  <Card title="Scalability" icon="expand">
+    Shell tools scale to any codebase size. You can `rg` through 10,000 files as easily as 10 files.
+  </Card>
+  <Card title="Precision" icon="crosshairs">
+    Tools like `ast-grep` provide structural, AST-aware searches that understand code semantics, not just text patterns.
+  </Card>
+  <Card title="Speed" icon="bolt">
+    Modern shell tools like `fd` and `rg` are highly optimized. Discovering relevant files is nearly instantaneous.
+  </Card>
+</CardGroup>
+
+## Practical Example
+
+Let's trace how an agent would handle the task: "Find all authentication-related functions in the codebase"
+
+<Steps>
+  <Step title="Discover">
+    ```bash
+    # Find files that might contain authentication logic
+    fd -e ts -e js | rg -l 'auth'
+    # Output: src/auth/login.ts, src/services/auth.ts, src/middleware/auth.ts, ...
+
+    # Count total files
+    fd -e ts -e js | rg -l 'auth' | wc -l
+    # Output: 23 files
+    ```
+  </Step>
+
+  <Step title="Explore">
+    ```bash
+    # Search for function definitions
+    rg 'function.*auth|const.*auth.*=.*\(' --type ts -n
+    # Output shows function locations with line numbers
+
+    # Check a few files to understand patterns
+    head -n 30 src/auth/login.ts
+    head -n 30 src/services/auth.ts
+    ```
+  </Step>
+
+  <Step title="Decompose">
+    ```bash
+    # 23 files is manageable, but let's decompose by directory
+    _f1=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+    echo "Find authentication functions in src/auth/" > "$_f1"
+    coderlm codex --prompt "$_f1" --max-depth 2
+
+    _f2=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+    echo "Find authentication functions in src/services/" > "$_f2"
+    coderlm codex --prompt "$_f2" --max-depth 2
+    ```
+  </Step>
+
+  <Step title="Aggregate">
+    ```bash
+    # Combine results from sub-agents
+    cat > /tmp/auth_report.txt <<EOF
+    Authentication Functions Found:
+
+    ## src/auth/
+    <sub-agent 1 results>
+
+    ## src/services/
+    <sub-agent 2 results>
+
+    ## src/middleware/
+    <own findings>
+    EOF
+
+    cat /tmp/auth_report.txt
+    ```
+  </Step>
+</Steps>
+
+## Key Principles
+
+<Note>
+  **Iterate incrementally**: Write small commands, observe outputs, then decide next steps. Don't try to solve everything in one command.
+</Note>
+
+<Note>
+  **Prefer targeted queries**: Use `rg` to find WHERE things are, then use sub-agents to understand WHAT they mean.
+</Note>
+
+<Note>
+  **Save intermediate results**: Use temp files to accumulate findings across multiple steps. Context guards don't apply to file redirects.
+</Note>
+
+<Note>
+  **Decompose thoughtfully**: Don't over-split. Analyze file count and sizes first, then determine if you can handle the scope in a few sub-agent calls rather than many small ones.
+</Note>
+
+## Comparison: Traditional vs RLM Approach
+
+| Traditional Approach | RLM Approach |
+| --- | --- |
+| Read all relevant files into context | Discover files using `fd`, `rg` |
+| Context window fills up quickly | Context stays lean with targeted queries |
+| Limited to ~50-100 files | Scales to thousands of files |
+| Single-pass analysis | Iterative discover → explore → decompose → aggregate |
+| Agent gets overwhelmed | Agent works strategically |
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Context Guards" icon="shield" href="/concepts/context-guards">
+    Learn how automatic output truncation prevents context overflow
+  </Card>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Try the RLM pattern with your first coderlm task
+  </Card>
+</CardGroup>

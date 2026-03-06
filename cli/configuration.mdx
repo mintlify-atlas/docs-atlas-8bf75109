@@ -1,0 +1,405 @@
+---
+title: Configuration
+description: Configure coderlm behavior through environment variables and agent-specific settings
+---
+
+## Overview
+
+coderlm configuration happens through:
+1. **Environment variables** - Control bash context guards and execution environment
+2. **Command-line flags** - Set per-execution options (see [Command Reference](/cli/command-reference))
+3. **Agent-specific settings** - Pass through model selection and other agent flags
+
+## Environment Variables
+
+### BASH_ENV
+
+<ParamField path="BASH_ENV" type="string" default="<coderlm-install>/bashrlm.sh">
+  Path to a script sourced by every non-interactive bash shell.
+  
+  coderlm automatically sets this to activate context guards (output truncation) in all bash subshells spawned by the agent. This prevents agents from overwhelming their context windows with large outputs.
+  
+  **Default behavior:**
+  ```bash
+  export BASH_ENV="/path/to/coderlm/bashrlm.sh"
+  ```
+  
+  **If you already have a BASH_ENV:**
+  
+  coderlm detects existing `BASH_ENV` and creates a merged script:
+  ```bash
+  # Your existing BASH_ENV is preserved
+  . "/path/to/your/existing/bash_env.sh"
+  . "/path/to/coderlm/bashrlm.sh"
+  ```
+  
+  <Note>
+    The merged script is written to a temporary file and cleaned up on exit.
+  </Note>
+</ParamField>
+
+### BASHRLM_ENABLED
+
+<ParamField path="BASHRLM_ENABLED" type="boolean" default="1">
+  Enable or disable output context guards globally.
+  
+  **Values:**
+  - `1` - Guards active (default)
+  - `0` - Guards disabled, all output passes through unmodified
+  
+  **Example:**
+  ```bash
+  # Disable guards for this session
+  export BASHRLM_ENABLED=0
+  coderlm claude --prompt task.txt
+  ```
+  
+  **Runtime toggle:**
+  ```bash
+  # In agent's bash session
+  bashrlm_off  # Disable guards
+  bashrlm_on   # Re-enable guards
+  ```
+</ParamField>
+
+### BASHRLM_MAX_CHARS
+
+<ParamField path="BASHRLM_MAX_CHARS" type="number" default="2000">
+  Default character limit for command output truncation.
+  
+  When a guarded command produces output exceeding this limit, it's truncated to show the first and last `N/2` characters, with a notice in between.
+  
+  **Example:**
+  ```bash
+  # Increase limit to 5000 characters
+  export BASHRLM_MAX_CHARS=5000
+  coderlm claude --prompt task.txt
+  ```
+  
+  **Truncation format:**
+  ```
+  <first 1000 chars>
+  
+  [TRUNCATED — showing 2000 of 15000 chars, first and last 1000]
+  
+  <last 1000 chars>
+  ```
+  
+  **Runtime adjustment:**
+  ```bash
+  # In agent's bash session
+  bashrlm_set_limit 4000
+  ```
+</ParamField>
+
+## Context Guards (bashrlm.sh)
+
+coderlm includes `bashrlm.sh`, a context guard system that wraps common high-output commands to prevent context window overflow.
+
+### Guarded Commands
+
+By default, these commands are wrapped with truncation:
+
+**File reading:**
+- `cat`
+- `less`
+
+**Data processing:**
+- `jq`
+- `awk`
+- `sed`
+
+**Search:**
+- `grep`
+- `rg` (ripgrep)
+- `ast-grep`
+
+**File discovery:**
+- `find`
+- `tree`
+- `ls`
+
+**Network:**
+- `curl`
+- `wget`
+
+**Other:**
+- `diff`
+
+### Redirect-Aware Truncation
+
+Guards are **automatically bypassed** when output is redirected to a file:
+
+```bash
+# This is truncated
+cat large-file.json
+
+# This is NOT truncated - full output saved
+cat large-file.json > /tmp/full-output.json
+
+# Process the full file
+jq '.results[0]' /tmp/full-output.json
+```
+
+This allows agents to save intermediate results without losing data.
+
+### Custom Guard Registration
+
+Agents can register additional commands for guarding:
+
+```bash
+# Guard a custom command with default limit
+bashrlm_guard my-tool
+
+# Guard with a custom limit
+bashrlm_guard my-tool --limit 5000
+
+# Guard multiple commands
+bashrlm_guard tool1 tool2 tool3
+```
+
+### Per-Command Limits
+
+Set different limits for specific commands:
+
+```bash
+# cat gets 4000 chars, tree gets 1500
+bashrlm_guard cat --limit 4000
+bashrlm_guard tree --limit 1500
+```
+
+### Bypassing Guards
+
+Use `command` builtin to bypass a guard temporarily:
+
+```bash
+# Truncated
+cat large-file.txt
+
+# Full output
+command cat large-file.txt
+```
+
+<Warning>
+  Bypassing guards can overflow the agent's context window. Use only when necessary and with small files.
+</Warning>
+
+### Guard Status
+
+Check current guard configuration:
+
+```bash
+bashrlm_status
+```
+
+**Output:**
+```
+bashrlm — Context Guard Status
+  Enabled:       1
+  Default limit: 2000 chars
+  Guarded:        cat less jq grep rg ast-grep awk sed find tree ls curl wget diff
+
+  Per-command limits:
+    cat: 4000 chars
+    tree: 1500 chars
+
+  bashrlm_guard <cmd> [--limit N]   Register a guard
+  bashrlm_set_limit <chars>          Change default limit
+  bashrlm_off / bashrlm_on           Toggle guards
+  command <cmd> <args>               Bypass guard
+```
+
+## Agent-Specific Configuration
+
+### Claude
+
+Claude-specific settings are passed through the agent command:
+
+```bash
+# Model selection
+coderlm "claude --model claude-haiku-4-5" --prompt task.txt
+
+# Custom API endpoint
+coderlm "claude --api-url https://custom.endpoint" --prompt task.txt
+
+# Combine multiple flags
+coderlm "claude --model claude-haiku-4-5 --temperature 0.7" --prompt task.txt
+```
+
+**coderlm automatically appends:**
+- `-p` - Prompt mode
+- `--append-system-prompt` - RLM instructions
+- `--allowedTools` - From `--allowedTools` flag
+
+### Codex
+
+Codex-specific settings:
+
+```bash
+# Model selection
+coderlm "codex -m gpt-5.2-mini" --prompt task.txt
+
+# With custom timeout
+coderlm "codex -m gpt-5.2-mini --timeout 300" --prompt task.txt
+```
+
+**coderlm automatically appends:**
+- `exec --full-auto` - Autonomous execution mode
+
+### Gemini
+
+Gemini-specific settings:
+
+```bash
+# Using bunx with model selection
+coderlm "bunx --bun @google/gemini-cli -m gemini-2.5-flash" --prompt task.txt
+
+# With custom safety settings
+coderlm "bunx --bun @google/gemini-cli --safety-threshold high" --prompt task.txt
+```
+
+**coderlm automatically appends:**
+- `-p` - Prompt mode
+- `--yolo` - Auto-execute mode
+
+## System Prompt Injection
+
+coderlm injects a comprehensive RLM system prompt that includes:
+
+1. **Role definition:** "You are an RLM (Recursive Language Model)"
+2. **Tool preferences:** `fd`, `rg`, `ast-grep`, `eza`, `jq`, `qsv`
+3. **Strategy guidance:**
+   - Discover and explore first
+   - Decompose large file sets
+   - Iterate and build up knowledge
+   - Aggregate results
+4. **Recursion constraints:** `max-depth` from `--max-depth` flag
+5. **Execution environment:** Context guard rules from `bashrlm.md`
+
+**System prompt structure (Claude):**
+```
+<instructions>
+You are an RLM (Recursive Language Model)...
+
+## Tools
+Prefer these when available:
+- fd — find files by name/pattern
+- rg (ripgrep) — search file contents
+...
+
+## Strategy
+### 1. DISCOVER AND EXPLORE
+...
+### 2. DECOMPOSE FOR LARGE FILE SETS
+...
+
+## Constraints
+- Recursion budget: max-depth=3
+...
+
+<execution_environment>
+Your shell has output guards on common commands...
+</execution_environment>
+</instructions>
+
+<task>
+Your task is stored in this file: task.txt
+Read it first: cat "task.txt"
+</task>
+```
+
+## Configuration Files
+
+coderlm does not use configuration files. All settings are:
+- Command-line flags (per-execution)
+- Environment variables (per-session or global)
+- Inline agent flags (per-execution)
+
+## Best Practices
+
+### For Most Users
+
+Use defaults - they're designed to work well:
+```bash
+coderlm claude --prompt task.txt
+```
+
+### For Large Codebases
+
+Increase recursion depth and char limit:
+```bash
+export BASHRLM_MAX_CHARS=5000
+coderlm claude --prompt task.txt --max-depth 5
+```
+
+### For Debugging
+
+Disable guards to see full output:
+```bash
+export BASHRLM_ENABLED=0
+coderlm claude --prompt task.txt --dry-run
+```
+
+### For Custom Workflows
+
+Combine environment variables with inline flags:
+```bash
+export BASHRLM_MAX_CHARS=3000
+coderlm "claude --model claude-haiku-4-5" \
+  --prompt task.txt \
+  --max-depth 4 \
+  --allowedTools "Bash,Edit"
+```
+
+## Troubleshooting
+
+### Agent Gets Truncated Output
+
+**Problem:** Agent complains about incomplete data.
+
+**Solution:** Save to file first:
+```bash
+# Instead of this (truncated)
+rg "pattern" | jq '.'
+
+# Do this (full output)
+rg "pattern" > /tmp/matches.txt
+jq '.' /tmp/matches.txt
+```
+
+### Guards Not Working
+
+**Problem:** Commands produce full output.
+
+**Check:**
+```bash
+# Verify BASH_ENV is set
+echo $BASH_ENV
+
+# Verify guards are enabled
+bashrlm_status
+```
+
+**Fix:**
+```bash
+export BASH_ENV="/path/to/bashrlm.sh"
+source "$BASH_ENV"
+bashrlm_on
+```
+
+### Custom BASH_ENV Conflicts
+
+**Problem:** Existing `BASH_ENV` breaks when coderlm runs.
+
+**Solution:** coderlm automatically merges scripts. If this fails, debug:
+```bash
+coderlm claude --prompt task.txt --dry-run
+```
+
+Check temporary merge script before execution.
+
+## See Also
+
+- [Command Reference](/cli/command-reference) - All CLI flags and usage
+- [RLM Pattern](/concepts/rlm-pattern) - Understanding the recursive strategy
+- [Best Practices](/guides/best-practices) - Recommended tools and optimization tips

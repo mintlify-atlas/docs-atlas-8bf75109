@@ -1,0 +1,99 @@
+---
+title: "Agent Overview"
+description: "Understanding supported coding agents in coderlm"
+icon: "robot"
+---
+
+coderlm transforms any coding agent into a Recursive Language Model (RLM) capable of handling large codebases through strategic file discovery and decomposition.
+
+## Supported Agents
+
+coderlm supports multiple coding agents, each with different capabilities and invocation patterns:
+
+<CardGroup cols={2}>
+
+<Card title="OpenAI Codex" icon="openai" href="/agents/codex">
+  Recommended agent with full recursive sub-agent support.
+</Card>
+
+<Card title="Google Gemini" icon="google" href="/agents/gemini">
+  Supports recursive sub-agents with YOLO mode.
+</Card>
+
+<Card title="Claude Code" icon="anthropic" href="/agents/claude">
+  Non-recursive agent with tool restrictions.
+</Card>
+
+<Card title="Custom Agents" icon="terminal" href="/agents/custom-agents">
+  Any CLI-based coding agent.
+</Card>
+
+</CardGroup>
+
+## Agent Capabilities Comparison
+
+| Agent         | Recursive Support | Sub-agents | Tool Restrictions |
+| ------------- | ----------------- | ---------- | ----------------- |
+| OpenAI Codex  | ✅ Yes            | ✅ Yes     | ❌ None           |
+| Google Gemini | ✅ Yes            | ✅ Yes     | ❌ None           |
+| Claude Code   | ❌ No             | ❌ No      | ⚠️ Configurable   |
+| Custom CLI    | ⚠️ Depends        | ⚠️ Depends | ⚠️ Varies         |
+
+## How Agent Selection Works
+
+coderlm automatically detects the agent type from the command name and applies appropriate invocation patterns:
+
+1. **Command matching**: The agent name is checked against known patterns (`codex`, `gemini`, `claude`)
+2. **Flag injection**: Agent-specific flags are automatically added based on the detected type
+3. **Context guards**: `bashrlm.sh` is activated via `BASH_ENV` for all agents
+4. **Prompt formatting**: System prompts are formatted appropriately for each agent
+
+## Choosing the Right Agent
+
+### Use OpenAI Codex when:
+- Working with very large codebases (over 100 files)
+- Tasks benefit from divide-and-conquer decomposition
+- You need recursive sub-agent calls for deep analysis
+- You want the recommended, battle-tested option
+
+### Use Google Gemini when:
+- You prefer Google's model ecosystem
+- You need recursive sub-agent support
+- You want fast execution with `--yolo` mode
+
+### Use Claude Code when:
+- Tasks are scoped to a manageable file set (under 20 files)
+- You don't need recursive sub-agents
+- You want to restrict available tools for safety
+- Non-interactive execution is acceptable
+
+### Use Custom Agents when:
+- You have a proprietary or specialized coding agent
+- The agent accepts prompts as command-line arguments
+- You want to experiment with different models
+
+## Agent Requirements
+
+All agents must:
+- Accept prompts via command-line arguments or flags
+- Support non-interactive execution mode
+- Have access to bash tools (`fd`, `rg`, `cat`, `head`, etc.)
+- Be installed and available in your `PATH`
+
+<Note>
+  **Context guards are automatic**: coderlm injects `bashrlm.sh` into every bash subshell spawned by the agent, preventing context window overflow from large command outputs.
+</Note>
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="Codex Setup" icon="openai" href="/agents/codex">
+  Learn how to configure and use OpenAI Codex.
+</Card>
+
+<Card title="CLI Reference" icon="terminal" href="/cli/command-reference">
+  Explore all coderlm command options.
+</Card>
+
+</CardGroup>

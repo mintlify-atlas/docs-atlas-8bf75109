@@ -1,0 +1,278 @@
+---
+title: "Claude Code"
+description: "Using Claude with coderlm"
+icon: "anthropic"
+---
+
+Claude Code is supported by coderlm for non-recursive workflows. Unlike Codex and Gemini, Claude cannot spawn nested Claude sessions.
+
+<Warning>
+  **Non-recursive only**: Claude cannot spawn sub-agents. Use Claude for tasks scoped to manageable file sets (under 20 files), or use Codex/Gemini for large codebases requiring decomposition.
+</Warning>
+
+## Installation
+
+Install Claude Code CLI:
+
+```bash
+npm install -g @anthropic-ai/claude-code
+```
+
+Verify installation:
+
+```bash
+claude --version
+```
+
+<Note>
+  You need an active Anthropic API key or Claude subscription (Pro, Max, or API access).
+</Note>
+
+## Basic Usage
+
+Create a task file and run coderlm with Claude:
+
+```bash
+echo "Fix type errors in src/" > task.txt
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+## Command Pattern
+
+coderlm invokes Claude using this pattern:
+
+```bash
+claude -p \
+  --append-system-prompt "<system_prompt>" \
+  --allowedTools "<allowed_tools>" \
+  "<task_reference>"
+```
+
+### Flags Explained
+
+- `-p`: Project mode (non-interactive)
+- `--append-system-prompt`: Injects RLM instructions into Claude's system prompt
+- `--allowedTools`: Restricts which tools Claude can use (comma-separated list)
+- `<task_reference>`: Message telling Claude where to find the task file
+
+<Info>
+  The `<task_reference>` is a text snippet: `Your task is stored in this file: task.txt\nRead it first: cat "task.txt"`
+</Info>
+
+## Tool Restrictions
+
+Claude's `--allowedTools` flag controls available tool access. This is useful for safety and scoping.
+
+### Default Tools
+
+```bash
+coderlm claude --prompt task.txt --allowedTools "Bash"
+```
+
+Restricts Claude to bash tools only (no file editing).
+
+### Common Tool Combinations
+
+#### Read-only Analysis
+
+```bash
+coderlm claude --prompt task.txt --allowedTools "Bash"
+```
+
+Allows file discovery and reading, but no modifications.
+
+#### Code Fixes and Refactoring
+
+```bash
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+Enables both bash tools and file editing.
+
+#### Full Access
+
+```bash
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit,Write,Delete"
+```
+
+Grants all available tools (use with caution).
+
+<Tip>
+  Start with restrictive tools and expand as needed. Read-only mode (`Bash` only) is safest for exploratory tasks.
+</Tip>
+
+## Limitations
+
+### No Recursive Sub-agents
+
+Claude cannot spawn nested Claude sessions. This means:
+
+- **No decomposition**: Large file sets must be handled in a single pass
+- **Context constraints**: Limited to what fits in one context window
+- **No divide-and-conquer**: Cannot break work into parallel sub-tasks
+
+<Warning>
+  If your task involves over 20 files or requires decomposition, use Codex or Gemini instead.
+</Warning>
+
+### Non-interactive Mode
+
+Claude runs in project mode (`-p`), which means:
+
+- No interactive prompts or confirmations
+- All decisions made autonomously
+- No mid-session user input
+
+## When to Use Claude
+
+### Ideal Use Cases
+
+- **Small, focused tasks**: Fixing bugs in a specific module
+- **Code review**: Analyzing a PR with under 20 changed files
+- **Refactoring**: Updating patterns in a bounded scope
+- **Documentation**: Generating docs for a single package
+- **Testing**: Writing tests for specific functions
+
+### Not Recommended For
+
+- **Large codebases**: over 50 files requiring analysis
+- **Monorepo-wide tasks**: Use Codex or Gemini with `--max-depth 3`
+- **Deep exploration**: Tasks requiring iterative decomposition
+
+## Example Workflows
+
+### Fix Type Errors
+
+```bash
+cat > task.txt << 'EOF'
+Find and fix all TypeScript type errors in src/api/
+EOF
+
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+### Security Scan (Read-only)
+
+```bash
+cat > task.txt << 'EOF'
+Scan src/auth/ for:
+1. Hardcoded credentials
+2. Unvalidated user input
+3. Missing authentication checks
+EOF
+
+coderlm claude --prompt task.txt --allowedTools "Bash"
+```
+
+### Add JSDoc Comments
+
+```bash
+echo "Add JSDoc comments to all exported functions in src/utils/" > task.txt
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+## Context Guards
+
+Claude benefits from `bashrlm.sh` context guards like all agents:
+
+```bash
+# Without guards: context overflow from large output
+cat package-lock.json
+
+# With guards (automatic): truncated output
+cat package-lock.json
+# [TRUNCATED — showing 2000 of 500000 chars, first and last 1000]
+```
+
+<Tip>
+  Use file redirection to bypass truncation for multi-step workflows:
+  ```bash
+  cat package-lock.json > /tmp/lock.json
+  jq '.dependencies | keys' /tmp/lock.json
+  ```
+</Tip>
+
+## Combining with Other Agents
+
+For hybrid workflows, use Claude for focused subtasks:
+
+```bash
+# Use Codex for decomposition
+echo "Audit the entire codebase for security issues" > main-task.txt
+coderlm codex --prompt main-task.txt --max-depth 3
+
+# Use Claude for specific fixes identified by Codex
+echo "Fix SQL injection in src/db/queries.ts" > fix-task.txt
+coderlm claude --prompt fix-task.txt --allowedTools "Bash,Edit"
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Claude command not found">
+    Install the Claude Code CLI globally:
+    ```bash
+    npm install -g @anthropic-ai/claude-code
+    ```
+  </Accordion>
+
+  <Accordion title="Tool access denied">
+    Check your `--allowedTools` setting. Add the required tool:
+    ```bash
+    coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+    ```
+  </Accordion>
+
+  <Accordion title="Task too large for context">
+    Claude cannot decompose. Options:
+    1. Scope the task to fewer files
+    2. Split manually into smaller tasks
+    3. Switch to Codex or Gemini for recursive handling
+  </Accordion>
+
+  <Accordion title="Non-interactive mode issues">
+    Claude runs in `-p` (project) mode automatically. If you need interactive mode, use the `claude` CLI directly without coderlm.
+  </Accordion>
+</AccordionGroup>
+
+## Migration to Recursive Agents
+
+If you outgrow Claude's non-recursive limitations:
+
+### From Claude to Codex
+
+```bash
+# Old: Claude (non-recursive)
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+
+# New: Codex (recursive)
+coderlm codex --prompt task.txt --max-depth 3
+```
+
+### From Claude to Gemini
+
+```bash
+# Old: Claude (non-recursive)
+coderlm claude --prompt task.txt --allowedTools "Bash"
+
+# New: Gemini (recursive)
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 3
+```
+
+<Note>
+  Codex and Gemini don't have `--allowedTools` restrictions by default. They have full bash tool access.
+</Note>
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="Codex Agent" icon="openai" href="/agents/codex">
+  Explore recursive agent capabilities with Codex.
+</Card>
+
+<Card title="Best Practices" icon="star" href="/guides/best-practices">
+  Learn effective coderlm usage patterns.
+</Card>
+
+</CardGroup>

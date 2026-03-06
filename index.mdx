@@ -1,97 +1,181 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "coderlm"
+description: "Transform any coding agent into an RLM with strategic file discovery and context management"
 ---
 
-## Setting up
+<div style={{
+  background: 'linear-gradient(135deg, #ffffff 0%, #f5f5f5 100%)',
+  padding: '60px 40px',
+  borderRadius: '8px',
+  marginBottom: '40px',
+  border: '1px solid #e0e0e0'
+}}>
+  <div style={{
+    maxWidth: '800px',
+    margin: '0 auto',
+    textAlign: 'center'
+  }}>
+    <h1 style={{
+      fontSize: '48px',
+      fontWeight: '700',
+      color: '#1a1a1a',
+      marginBottom: '20px',
+      fontFamily: 'Inter'
+    }}>
+      Make any coding agent an RLM
+    </h1>
+    <p style={{
+      fontSize: '18px',
+      color: '#1a1a1a',
+      marginBottom: '40px',
+      lineHeight: '1.6',
+      fontFamily: 'Inter'
+    }}>
+      coderlm transforms Codex, Gemini, Claude, or any CLI agent into a Recursive Language Model with strategic file discovery, intelligent context management, and automatic output truncation.
+    </p>
+    <div style={{
+      display: 'flex',
+      gap: '16px',
+      justifyContent: 'center',
+      flexWrap: 'wrap'
+    }}>
+      <a href="/quickstart" style={{
+        background: '#94cb04',
+        color: '#1a1a1a',
+        padding: '12px 24px',
+        borderRadius: '6px',
+        textDecoration: 'none',
+        fontWeight: '700',
+        fontSize: '14px',
+        fontFamily: 'Inter',
+        display: 'inline-block'
+      }}>
+        Get Started
+      </a>
+      <a href="https://github.com/cyrusnuevodia/coderlm" style={{
+        background: '#e6e6e6',
+        color: '#1a1a1a',
+        padding: '12px 24px',
+        borderRadius: '6px',
+        textDecoration: 'none',
+        fontWeight: '700',
+        fontSize: '14px',
+        fontFamily: 'Inter',
+        display: 'inline-block'
+      }}>
+        View on GitHub
+      </a>
+    </div>
+  </div>
+</div>
 
-Get your documentation site up and running in minutes.
+## Key Features
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="RLM Pattern" icon="sitemap" href="/concepts/rlm-pattern">
+    Strategic codebase exploration with discover, explore, decompose, and aggregate phases
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Context Guards" icon="shield-halved" href="/concepts/context-guards">
+    Automatic output truncation prevents agents from flooding their own context windows
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Multi-Agent Support" icon="users" href="/agents/overview">
+    Works with Codex, Gemini, Claude, or any CLI agent you choose
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Recursive Decomposition" icon="rotate" href="/concepts/how-it-works">
+    Automatically spawns sub-agents for large codebases with divide-and-conquer
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Installation
 
-Everything you need to create world-class documentation.
+<CodeGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+```bash npm
+npx coderlm@latest
+```
 
-## Need inspiration?
+```bash bun
+bunx coderlm@latest
+```
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+```bash pypi (uv)
+uvx coderlm
+```
+
+```bash pypi (pipx)
+pipx run coderlm
+```
+
+</CodeGroup>
+
+Or install globally:
+
+<CodeGroup>
+
+```bash npm
+npm i -g coderlm
+```
+
+```bash pypi
+uv tool install coderlm
+```
+
+</CodeGroup>
+
+## Quick Example
+
+```bash
+# Write your task to a file
+echo "Find all TODO comments in src/" > task.txt
+
+# Run with Codex
+coderlm codex --prompt task.txt
+
+# Run with Gemini
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+
+# Run with Claude (non-recursive only)
+echo "Fix type errors in src/" > task.txt
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+## How It Works
+
+coderlm wraps your coding agent with three key capabilities:
+
+1. **RLM System Prompt** — Instructs the agent to discover files strategically using shell tools (fd, rg, ast-grep) rather than reading everything upfront
+2. **Context Guards** — Automatically truncates output from high-volume commands (cat, grep, find, curl) via BASH_ENV injection
+3. **Recursive Decomposition** — For large file sets (over 20 files), spawns sub-agents with focused sub-tasks
+
+The result: your agent can handle massive codebases without context overflow.
+
+## When to Use
+
+<CardGroup cols={2}>
+  <Card title="Many Files" icon="folder-tree">
+    Analyzing or modifying more than 10 files
+  </Card>
+  <Card title="Large Codebases" icon="database">
+    Total content exceeds comfortable context window size
+  </Card>
+  <Card title="Divide & Conquer" icon="puzzle-piece">
+    Tasks that benefit from decomposition (e.g., find bugs, refactor patterns)
+  </Card>
+  <Card title="Strategic Exploration" icon="magnifying-glass">
+    You want the agent to discover relevant files rather than read everything
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={3}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get coderlm running in 5 minutes
+  </Card>
+  <Card title="CLI Reference" icon="terminal" href="/cli/command-reference">
+    Complete command-line documentation
+  </Card>
+  <Card title="Examples" icon="book-open" href="/guides/examples">
+    Real-world usage patterns
+  </Card>
+</CardGroup>

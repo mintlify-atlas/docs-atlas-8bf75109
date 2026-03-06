@@ -1,0 +1,125 @@
+---
+title: Introduction
+description: Transform any coding agent into an RLM (Recursive Language Model) with strategic file discovery and context management
+---
+
+## What is coderlm?
+
+**coderlm** is a CLI tool that transforms any coding agent (Codex, Gemini, Claude, or any CLI agent) into an **RLM (Recursive Language Model)** with strategic file discovery and intelligent context management.
+
+Instead of loading entire codebases into context upfront, coderlm enables agents to:
+- **Discover** files strategically using shell tools (`fd`, `rg`, `ast-grep`)
+- **Explore** codebases iteratively with smart truncation guards
+- **Decompose** large tasks into recursive sub-agent calls
+- **Aggregate** results into coherent answers
+
+<Note>
+  coderlm is especially useful when working with large codebases (over 10 files) where the total content exceeds comfortable context window sizes.
+</Note>
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Strategic Discovery" icon="magnifying-glass">
+    Agents start with no files in context and discover relevant files using shell tools as needed
+  </Card>
+  
+  <Card title="Context Guards" icon="shield">
+    Bundled `bashrlm.sh` automatically truncates high-output commands to prevent context overflow
+  </Card>
+  
+  <Card title="Recursive Decomposition" icon="diagram-nested">
+    For large file sets (over 20 files), agents spawn sub-agents to process subsets in parallel
+  </Card>
+  
+  <Card title="Multi-Agent Support" icon="robot">
+    Works with OpenAI Codex, Google Gemini, Claude Code, or any custom CLI agent
+  </Card>
+</CardGroup>
+
+## How It Works
+
+coderlm follows a three-step process:
+
+<Steps>
+  <Step title="Build System Prompt">
+    Constructs RLM instructions with strategies for discover, explore, decompose, and aggregate workflows
+  </Step>
+  
+  <Step title="Inject Context Guards">
+    Activates `bashrlm.sh` via `BASH_ENV` so every bash subshell has automatic output truncation
+  </Step>
+  
+  <Step title="Launch Agent">
+    Executes the agent with agent-specific flags for non-interactive, autonomous execution
+  </Step>
+</Steps>
+
+### Context Guards
+
+The bundled `bashrlm.sh` script wraps high-output commands with automatic truncation:
+
+- **Commands guarded**: `cat`, `grep`, `rg`, `jq`, `find`, `ls`, `curl`, `wget`, `diff`, `tree`, and more
+- **Truncation mode**: Head+tail — agents see the start and end of large output with the middle omitted
+- **Redirect-aware**: Piping to a file (`> output.txt`) bypasses truncation for multi-step processing
+
+```bash
+[TRUNCATED — showing 2000 of 15000 chars, first and last 1000]
+```
+
+<Warning>
+  Context guards prevent agents from flooding their own context windows, but agents can still save full output to files for processing.
+</Warning>
+
+## When to Use coderlm
+
+coderlm is ideal for scenarios where:
+
+- You have **many files to analyze** (over 10)
+- The task benefits from **divide-and-conquer** strategies
+- Total content **exceeds comfortable context window** sizes
+- You want the agent to **explore strategically** rather than read everything upfront
+- You need to **prevent context overflow** with automatic output truncation
+
+## Supported Agents
+
+| Agent | Command | Recursive Support | Notes |
+|-------|---------|-------------------|-------|
+| **OpenAI Codex** | `codex` | ✅ Yes | Recommended — full recursive support |
+| **Google Gemini** | `bunx --bun @google/gemini-cli` | ✅ Yes | Full recursive support |
+| **Claude Code** | `claude` | ⚠️ Limited | Non-recursive only — cannot spawn nested Claude sessions |
+| **Custom CLI** | `my-agent` | ✅ Yes | Combined prompt passed as single argument |
+
+<Note>
+  Recursive support means the agent can spawn sub-agents to decompose large tasks. Claude Code cannot spawn nested sessions, so use `--allowedTools` to limit recursion.
+</Note>
+
+## Example Workflow
+
+Here's how coderlm approaches a typical task:
+
+```bash
+echo "Find all TODO comments in src/" > task.txt
+coderlm codex --prompt task.txt
+```
+
+**What happens:**
+
+1. Agent reads `task.txt` to understand the task
+2. Uses `fd` or `find` to discover files in `src/`
+3. Uses `rg` to search for TODO patterns across discovered files
+4. If over 20 files, spawns recursive sub-agents for subdirectories
+5. Aggregates findings from all sub-agents
+6. Returns a comprehensive list of all TODO comments
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install coderlm via npm, bun, or pypi
+  </Card>
+  
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get started with your first coderlm command
+  </Card>
+</CardGroup>

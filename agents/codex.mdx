@@ -1,0 +1,222 @@
+---
+title: "OpenAI Codex"
+description: "Using OpenAI Codex with coderlm"
+icon: "openai"
+---
+
+OpenAI Codex is the recommended agent for coderlm, offering full recursive sub-agent support and robust handling of large codebases.
+
+## Installation
+
+Install the Codex CLI tool:
+
+```bash
+npm install -g codex-cli
+```
+
+Verify installation:
+
+```bash
+codex --version
+```
+
+<Note>
+  Ensure you have a valid OpenAI API key configured in your environment.
+</Note>
+
+## Basic Usage
+
+Create a task file and run coderlm with Codex:
+
+```bash
+echo "Find all TODO comments in src/" > task.txt
+coderlm codex --prompt task.txt
+```
+
+## Command Pattern
+
+coderlm invokes Codex using this pattern:
+
+```bash
+codex exec --full-auto "<combined_prompt>"
+```
+
+### Flags Explained
+
+- `exec`: Codex execution mode for non-interactive runs
+- `--full-auto`: Enables automatic, non-interactive operation
+
+<Info>
+  The `<combined_prompt>` includes both the RLM system instructions and a reference to your task file.
+</Info>
+
+## Recursive Sub-agents
+
+Codex fully supports recursive sub-agent calls, making it ideal for large codebases.
+
+### Example: Large Codebase Analysis
+
+```bash
+echo "Analyze error handling patterns across all microservices" > task.txt
+coderlm codex --prompt task.txt --max-depth 3
+```
+
+Codex will:
+1. Discover all microservice directories
+2. Spawn sub-agents for each microservice
+3. Each sub-agent analyzes its assigned scope
+4. Results are aggregated into a final report
+
+### Sub-agent Invocation
+
+When Codex needs to decompose work, it creates temporary task files and calls itself recursively:
+
+```bash
+_f=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+printf '%s' 'Analyze error handling in auth-service/' > "$_f"
+coderlm codex --prompt "$_f" --max-depth 2
+```
+
+<Warning>
+  Each sub-agent decrements `--max-depth` by 1. When depth reaches 0, no further decomposition is allowed.
+</Warning>
+
+## Recommended Settings
+
+### For Large Codebases (over 100 files)
+
+```bash
+coderlm codex --prompt task.txt --max-depth 3
+```
+
+- Allows 3 levels of decomposition
+- Each level can handle ~20-30 files comfortably
+- Total capacity: hundreds to thousands of files
+
+### For Medium Codebases (20-100 files)
+
+```bash
+coderlm codex --prompt task.txt --max-depth 2
+```
+
+- Two levels of decomposition
+- Faster execution with fewer sub-agents
+
+### For Small Codebases (under 20 files)
+
+```bash
+coderlm codex --prompt task.txt --max-depth 1
+```
+
+- Single-level execution (no sub-agents)
+- Direct analysis without decomposition
+
+## Capabilities
+
+### What Codex Does Well
+
+- **Strategic file discovery**: Uses `fd` and `rg` to find relevant files
+- **Iterative exploration**: Peeks at files with `head` before full analysis
+- **Intelligent decomposition**: Breaks work by directory, concern, or scope
+- **Context management**: Leverages `bashrlm.sh` guards to prevent overflow
+- **Result aggregation**: Synthesizes sub-agent findings into coherent answers
+
+### Limitations
+
+- Requires OpenAI API access and credits
+- Performance depends on API rate limits
+- Large decompositions can be slower due to sub-agent overhead
+
+## Example Workflows
+
+### Find All TODOs
+
+```bash
+echo "Find all TODO comments and categorize by priority" > task.txt
+coderlm codex --prompt task.txt
+```
+
+### Refactor Patterns
+
+```bash
+cat > task.txt << 'EOF'
+Find all uses of the deprecated `oldApi()` function and 
+propose a migration path to `newApi()`.
+EOF
+
+coderlm codex --prompt task.txt --max-depth 2
+```
+
+### Security Audit
+
+```bash
+cat > task.txt << 'EOF'
+Audit the codebase for:
+1. SQL injection vulnerabilities
+2. Unvalidated user input
+3. Missing authentication checks
+EOF
+
+coderlm codex --prompt task.txt --max-depth 3
+```
+
+## Context Guards
+
+Codex automatically benefits from `bashrlm.sh` context guards, which truncate large command outputs:
+
+```bash
+# Without guards: floods context with 50,000 lines
+cat large-file.json
+
+# With guards (automatic): shows first and last 1000 chars
+cat large-file.json
+# [TRUNCATED — showing 2000 of 50000 chars, first and last 1000]
+```
+
+<Tip>
+  To bypass truncation for multi-step processing, pipe output to a file:
+  ```bash
+  cat large-file.json > /tmp/data.json
+  jq '.items[] | select(.active)' /tmp/data.json
+  ```
+</Tip>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Codex command not found">
+    Ensure `codex-cli` is installed globally:
+    ```bash
+    npm install -g codex-cli
+    ```
+  </Accordion>
+
+  <Accordion title="API rate limit errors">
+    Reduce `--max-depth` to spawn fewer sub-agents, or add delays between calls.
+  </Accordion>
+
+  <Accordion title="Sub-agents not spawning">
+    Verify `--max-depth` is greater than 1. Check that temporary files are being created in `/tmp/`.
+  </Accordion>
+
+  <Accordion title="Context overflow despite guards">
+    Ensure `bashrlm.sh` is being loaded. Check that `BASH_ENV` points to the bundled script:
+    ```bash
+    echo $BASH_ENV
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="RLM Pattern" icon="diagram-project" href="/concepts/rlm-pattern">
+  Understand the Recursive Language Model strategy.
+</Card>
+
+<Card title="CLI Reference" icon="terminal" href="/cli/command-reference">
+  Explore all coderlm command options.
+</Card>
+
+</CardGroup>

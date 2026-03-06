@@ -1,0 +1,306 @@
+---
+title: Command Reference
+description: Complete reference for coderlm CLI commands and flags
+---
+
+## Overview
+
+`coderlm` transforms any coding agent (Claude, Codex, Gemini, or custom) into a Recursive Language Model (RLM) that can process large codebases by discovering, exploring, and decomposing tasks.
+
+## Command Syntax
+
+```bash
+coderlm <command> --prompt <file> [options]
+```
+
+### Arguments
+
+<ParamField path="command" type="string" required>
+  The agent to use for processing. Can be:
+  - `claude` - Anthropic's Claude agent
+  - `codex` - OpenAI Codex agent
+  - `gemini` - Google Gemini CLI (e.g., `bunx --bun @google/gemini-cli`)
+  - Any custom command that accepts prompts
+  
+  You can include flags in the command by word-splitting:
+  ```bash
+  coderlm "claude --model claude-haiku-4-5" --prompt task.txt
+  ```
+</ParamField>
+
+## Required Flags
+
+<ParamField path="--prompt" type="string" required>
+  Path to a file containing the task description.
+  
+  The agent will read this file to understand what to do. The file should contain a clear description of the task, such as:
+  - "Find all TODO comments in src/"
+  - "Explain the authentication flow"
+  - "List all functions that handle user input"
+  
+  **Example:**
+  ```bash
+  echo "Find all error handling patterns" > task.txt
+  coderlm claude --prompt task.txt
+  ```
+</ParamField>
+
+## Optional Flags
+
+<ParamField path="--max-depth" type="number" default="3">
+  Maximum recursion depth for sub-agent calls.
+  
+  The RLM pattern allows agents to spawn sub-agents for decomposing large tasks. This flag controls how deep the recursion can go:
+  - `--max-depth 1` - No recursion, single agent only
+  - `--max-depth 3` - Default, allows reasonable task decomposition
+  - `--max-depth 5` - Deeper recursion for very complex codebases
+  
+  **Example:**
+  ```bash
+  coderlm claude --prompt task.txt --max-depth 5
+  ```
+  
+  <Warning>
+    Higher depth values increase execution time and may spawn many sub-processes. Start with the default and increase only if needed.
+  </Warning>
+</ParamField>
+
+<ParamField path="--allowedTools" type="string" default="Bash">
+  Comma-separated list of tools the agent can use.
+  
+  For Claude agents, this controls which OpenCode tools are available. Common values:
+  - `Bash` - Shell commands only (default, safest)
+  - `Bash,Edit` - Shell commands and file editing
+  - `Bash,Edit,Write` - Shell, editing, and file creation
+  
+  **Example:**
+  ```bash
+  coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+  ```
+  
+  <Note>
+    This flag only affects Claude agents. Other agents ignore this parameter.
+  </Note>
+</ParamField>
+
+<ParamField path="--dry-run" type="boolean" default="false">
+  Show what would be executed without running the agent.
+  
+  Prints the null-delimited command arguments that would be passed to the agent, then exits. Useful for:
+  - Debugging command construction
+  - Verifying agent-specific flags
+  - Testing prompt injection
+  
+  **Example:**
+  ```bash
+  coderlm claude --prompt task.txt --dry-run
+  ```
+  
+  **Output format:**
+  ```
+  claude\0-p\0--append-system-prompt\0<system>...\0--allowedTools\0Bash\0<task>...
+  ```
+</ParamField>
+
+<ParamField path="--help" type="boolean">
+  Display usage information and exit.
+  
+  **Example:**
+  ```bash
+  coderlm --help
+  coderlm -h
+  ```
+</ParamField>
+
+## Agent-Specific Behavior
+
+### Claude
+
+When using `claude` as the command, coderlm passes:
+- `-p` - Prompt mode
+- `--append-system-prompt` - Injects RLM system prompt with recursion strategy
+- `--allowedTools` - Tools from `--allowedTools` flag (default: `Bash`)
+- Task reference pointing to the prompt file
+
+**Example:**
+```bash
+coderlm claude --prompt task.txt --max-depth 5 --allowedTools "Bash,Edit"
+```
+
+**Generated command:**
+```bash
+claude -p \
+  --append-system-prompt "<RLM instructions>" \
+  --allowedTools "Bash,Edit" \
+  "Your task is stored in this file: task.txt\nRead it first: cat task.txt"
+```
+
+### Codex
+
+When using `codex` as the command, coderlm passes:
+- `exec --full-auto` - Full autonomous execution mode
+- Combined prompt (system instructions + task reference)
+
+**Example:**
+```bash
+coderlm codex --prompt task.txt
+```
+
+**Generated command:**
+```bash
+codex exec --full-auto "<instructions>...RLM system prompt...</instructions><task>Your task is stored in this file: task.txt...</task>"
+```
+
+### Gemini
+
+When the command contains `gemini`, coderlm passes:
+- `-p` - Prompt with combined instructions
+- `--yolo` - Auto-execute mode
+
+**Example:**
+```bash
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+```
+
+**Generated command:**
+```bash
+bunx --bun @google/gemini-cli -p "<instructions>...</instructions><task>...</task>" --yolo
+```
+
+### Generic Commands
+
+For any other command, coderlm passes the combined prompt as a single argument:
+
+**Example:**
+```bash
+coderlm my-agent --prompt task.txt
+```
+
+**Generated command:**
+```bash
+my-agent "<instructions>...RLM system prompt...</instructions><task>Your task is stored in this file: task.txt...</task>"
+```
+
+## Usage Examples
+
+### Basic Task Execution
+
+```bash
+# Find all TODO comments
+echo "Find all TODO comments in src/" > task.txt
+coderlm claude --prompt task.txt
+```
+
+### Custom Recursion Depth
+
+```bash
+# Deep analysis of a large codebase
+echo "Explain the entire authentication system" > task.txt
+coderlm claude --prompt task.txt --max-depth 5
+```
+
+### With Multiple Tools
+
+```bash
+# Allow the agent to edit files
+echo "Refactor all deprecated API calls" > task.txt
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+### Using Specific Models
+
+```bash
+# Claude with Haiku model
+coderlm "claude --model claude-haiku-4-5" --prompt task.txt
+
+# Codex with GPT-5 mini
+coderlm "codex -m gpt-5.2-mini" --prompt task.txt
+
+# Gemini with Flash model
+coderlm "bunx --bun @google/gemini-cli -m gemini-2.5-flash" --prompt task.txt
+```
+
+### Complex Multi-Directory Analysis
+
+```bash
+# Analyze test coverage across the entire codebase
+cat > task.txt <<EOF
+Analyze test coverage:
+1. Find all source files in src/
+2. Find all test files in tests/
+3. Identify which source files lack corresponding tests
+4. Report on coverage gaps
+EOF
+
+coderlm claude --prompt task.txt --max-depth 4
+```
+
+### Dry Run for Debugging
+
+```bash
+# See what command would be executed
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit,Write" --dry-run
+```
+
+## Sub-Agent Recursion
+
+Agents can spawn sub-agents to decompose large tasks. The pattern used internally:
+
+```bash
+# Inside the agent's execution
+_f=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+printf '%s' '<sub-task description>' > "$_f"
+coderlm claude --prompt "$_f" --max-depth $((current_depth - 1))
+```
+
+**Decomposition strategies:**
+- **By directory:** "Analyze src/auth/", "Analyze src/api/", etc.
+- **By concern:** "Find null-safety issues", "Find error handling issues"
+- **By scope:** Partition large codebases into manageable regions
+
+**Recursion budget:**
+- Each sub-agent call decrements `max-depth` by 1
+- When `max-depth` reaches 0, no further sub-agents can be spawned
+- Prevents infinite recursion
+
+## Error Handling
+
+### Missing Required Arguments
+
+```bash
+$ coderlm claude
+Error: --prompt is required
+```
+
+### Prompt File Not Found
+
+```bash
+$ coderlm claude --prompt nonexistent.txt
+Error: prompt file not found: nonexistent.txt
+```
+
+### Unknown Options
+
+```bash
+$ coderlm claude --bogus-flag --prompt task.txt
+Error: unknown option --bogus-flag
+```
+
+### Unexpected Positional Arguments
+
+```bash
+$ coderlm claude extraarg --prompt task.txt
+Error: unexpected argument extraarg
+```
+
+## Exit Codes
+
+- `0` - Success or help displayed
+- `1` - Error (missing arguments, invalid options, file not found)
+- Agent-specific exit codes may also be returned
+
+## See Also
+
+- [Configuration](/cli/configuration) - Environment variables and customization
+- [RLM Pattern](/concepts/rlm-pattern) - Understanding recursive language models
+- [Best Practices](/guides/best-practices) - Tips for effective coderlm usage

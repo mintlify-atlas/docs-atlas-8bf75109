@@ -1,0 +1,152 @@
+---
+title: Use Cases
+description: When to use coderlm for analyzing and working with large codebases
+---
+
+## When to Use coderlm
+
+coderlm is designed for specific scenarios where traditional coding agents struggle. Understanding when to use it will help you get the best results.
+
+### Ideal Scenarios
+
+<Accordion title="Many Files to Analyze (over 10 files)">
+  When your task involves analyzing or modifying more than 10 files, coderlm's recursive approach shines. Instead of loading everything into context upfront, the agent discovers files strategically using shell tools like `fd` and `rg`.
+
+  **Why it works**: Each recursive sub-agent gets its own context window, so you're not limited by a single agent's token budget.
+
+  **Example tasks**:
+  - Auditing error handling across an entire microservice
+  - Finding all usages of a deprecated API
+  - Analyzing test coverage across multiple modules
+</Accordion>
+
+<Accordion title="Divide-and-Conquer Tasks">
+  Tasks that can be naturally broken down into independent subtasks are perfect for coderlm. The agent automatically decomposes large jobs into smaller, focused pieces.
+
+  **Decomposition strategies** coderlm uses:
+  - **By directory**: Process each package or module separately
+  - **By concern**: Split "find bugs" into "find null-safety issues", "find error handling issues", etc.
+  - **By scope**: Partition very large codebases into manageable regions
+
+  **Example tasks**:
+  - Migrating configuration from one format to another across multiple services
+  - Documenting all public APIs in a monorepo
+  - Finding security vulnerabilities by category (SQL injection, XSS, etc.)
+</Accordion>
+
+<Accordion title="Content Exceeds Comfortable Context Window">
+  When the total content you need to analyze exceeds ~50-100KB of text, loading everything at once becomes inefficient or impossible.
+
+  coderlm's context guards (via `bashrlm.sh`) prevent the agent from flooding its own context with oversized output. Commands like `cat`, `grep`, `rg`, and `jq` are automatically truncated to 2000 characters using a head+tail approach.
+
+  **Why it works**: The agent sees the start and end of large files, helping it make strategic decisions without consuming excessive tokens.
+
+  **Example tasks**:
+  - Analyzing a 500-file web application
+  - Processing large JSON configuration files
+  - Code review across an entire repository
+</Accordion>
+
+<Accordion title="Strategic Exploration Over Exhaustive Reading">
+  When you want the agent to explore intelligently rather than read everything, coderlm provides the right framework.
+
+  The agent follows a **discover → explore → decompose → aggregate** pattern:
+  1. Use `fd`/`find` to locate relevant files
+  2. Use `rg` to scan for patterns
+  3. Sample files with `head` to understand structure
+  4. Spawn sub-agents for detailed analysis
+  5. Combine results into a coherent answer
+
+  **Example tasks**:
+  - Understanding a new codebase architecture
+  - Finding the root cause of a bug that could be anywhere
+  - Identifying performance bottlenecks across services
+</Accordion>
+
+### Real-World Scenarios
+
+<Steps>
+  <Step title="Codebase Audit">
+    You need to audit a microservices architecture for consistency:
+    
+    ```bash
+    echo "Check that all services follow our error handling conventions" > task.txt
+    coderlm codex --prompt task.txt
+    ```
+    
+    coderlm will discover all service directories, spawn sub-agents to analyze each one, and aggregate findings.
+  </Step>
+
+  <Step title="Finding TODOs and Technical Debt">
+    You want to inventory all TODO comments and technical debt markers:
+    
+    ```bash
+    echo "Find all TODO, FIXME, and HACK comments in src/. Categorize by priority." > task.txt
+    coderlm codex --prompt task.txt
+    ```
+    
+    The agent uses `rg` to scan for patterns, then analyzes context around each match to categorize them.
+  </Step>
+
+  <Step title="Type Error Migration">
+    You're enabling strict TypeScript mode and need to fix type errors:
+    
+    ```bash
+    echo "Fix all type errors in src/. Run tsc after each fix to verify." > task.txt
+    coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+    ```
+    
+    <Warning>
+      Claude cannot spawn nested Claude sessions, so use `--allowedTools "Bash,Edit"` to disable recursion.
+    </Warning>
+  </Step>
+
+  <Step title="API Documentation Generation">
+    You need to document all public API endpoints across a monorepo:
+    
+    ```bash
+    echo "Document all Express route handlers. Include method, path, params, and response format." > task.txt
+    coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 2
+    ```
+    
+    The agent discovers all route files, spawns sub-agents per service, and compiles comprehensive documentation.
+  </Step>
+</Steps>
+
+## When NOT to Use coderlm
+
+<Warning>
+  coderlm adds overhead and complexity. Don't use it when:
+  
+  - **Task involves under 10 files**: Use a standard agent directly
+  - **Files are already in context**: No need for discovery if you know exactly what needs changing
+  - **Interactive iteration required**: coderlm agents run in `--full-auto` / `--yolo` mode
+  - **Simple grep/replace**: Use standard shell tools directly
+</Warning>
+
+## Agent Selection
+
+| Agent | Best For | Recursion Support | Notes |
+|-------|----------|-------------------|-------|
+| **Codex** | Large codebases | Yes | Recommended for tasks over 20 files |
+| **Gemini** | Fast exploration | Yes | Good balance of speed and capability |
+| **Claude** | Small-medium tasks | No | Use with `--allowedTools "Bash,Edit"` |
+| **Custom CLI** | Specialized agents | Depends | Pass combined prompt as single argument |
+
+<Tip>
+  Start with `--max-depth 2` for most tasks. Increase to 3 only for very large codebases (over 500 files).
+</Tip>
+
+## Summary
+
+Use coderlm when:
+- ✅ Analyzing many files (over 10)
+- ✅ Task benefits from divide-and-conquer
+- ✅ Total content exceeds comfortable context size
+- ✅ You want strategic exploration, not exhaustive reading
+
+Avoid coderlm when:
+- ❌ Working with few files (under 10)
+- ❌ Files already in context
+- ❌ Need interactive iteration
+- ❌ Simple text processing tasks

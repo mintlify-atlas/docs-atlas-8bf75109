@@ -1,80 +1,404 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quickstart
+description: Get started with coderlm in minutes with real examples you can copy and run
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
+Before you begin, ensure you have:
 
-### Step 1: Set up your local environment
+- coderlm installed (see [Installation](/installation))
+- At least one coding agent installed (`codex`, `claude`, or `gemini-cli`)
+- A codebase or directory to analyze
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+## Basic Usage
+
+coderlm follows a simple pattern:
+
+```bash
+coderlm <agent> --prompt <file> [--max-depth N] [--allowedTools TOOLS]
+```
+
+### Command Structure
+
+<ParamField path="agent" type="string" required>
+  The coding agent to use: `codex`, `claude`, `bunx --bun @google/gemini-cli`, or any custom CLI agent
+</ParamField>
+
+<ParamField path="--prompt" type="string" required>
+  Path to a file containing the task description. The agent reads this file to understand what to do.
+</ParamField>
+
+<ParamField path="--max-depth" type="number" default="3">
+  Recursion depth limit for sub-agent spawning. Higher values allow more nested decomposition.
+</ParamField>
+
+<ParamField path="--allowedTools" type="string" default="Bash">
+  Comma-separated list of tools the agent can use. Useful for restricting Claude to prevent nested sessions.
+</ParamField>
+
+## Your First Command
+
+Let's start with a simple example: finding all TODO comments in a codebase.
+
+<Steps>
+  <Step title="Create a task file">
+    Write your task to a file:
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
+    ```bash
+    echo "Find all TODO comments in src/" > task.txt
+    ```
     
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
+    <Note>
+      The task file should contain a clear, specific instruction. The agent will read this file and execute the task.
+    </Note>
+  </Step>
+  
+  <Step title="Run coderlm with Codex">
+    ```bash
+    coderlm codex --prompt task.txt
+    ```
     
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    **What happens:**
+    - coderlm injects RLM system instructions
+    - Activates context guards (`bashrlm.sh`)
+    - Launches Codex with the task file reference
+    - Codex reads `task.txt`, discovers files in `src/`, searches for TODOs
+    - Returns aggregated results
+  </Step>
+  
+  <Step title="Review the output">
+    Codex will output all TODO comments found, organized by file:
+    
+    ```
+    src/utils/helpers.ts:15
+      // TODO: Refactor this function to use async/await
+    
+    src/api/routes.ts:42
+      // TODO: Add error handling for edge cases
+    
+    src/components/Button.tsx:8
+      // TODO: Add loading state
+    ```
+  </Step>
+</Steps>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+## Real-World Examples
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+### Example 1: Finding Bugs
 
-### Step 3: Go live
+<CodeGroup>
+```bash task.txt
+echo "Scan src/ for potential null pointer bugs and memory leaks" > task.txt
+```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+```bash coderlm
+coderlm codex --prompt task.txt --max-depth 2
+```
+</CodeGroup>
 
-## Next steps
+**What the agent does:**
+1. Uses `fd` to discover all source files in `src/`
+2. Checks file counts — if over 20 files, spawns sub-agents per subdirectory
+3. Each sub-agent searches for patterns like unchecked null access, missing error handling
+4. Aggregates findings from all sub-agents into a comprehensive report
 
-Now that you have your docs running, explore these key features:
+### Example 2: Code Analysis with Gemini
 
-<CardGroup cols={2}>
+<CodeGroup>
+```bash task.txt
+echo "Analyze test coverage in tests/ and identify untested functions" > task.txt
+```
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+```bash coderlm
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+```
+</CodeGroup>
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  Gemini CLI must be invoked with `bunx --bun` and requires quotes around the full command.
 </Note>
+
+### Example 3: Restricted Claude Usage
+
+<CodeGroup>
+```bash task.txt
+echo "Fix TypeScript errors in src/" > task.txt
+```
+
+```bash coderlm
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+</CodeGroup>
+
+<Warning>
+  Claude cannot spawn nested Claude sessions. Use `--allowedTools` to limit tools to `Bash` and `Edit` to prevent recursion attempts.
+</Warning>
+
+### Example 4: Custom Max Depth
+
+<CodeGroup>
+```bash task.txt
+echo "Document all public API functions in src/api/" > task.txt
+```
+
+```bash coderlm
+coderlm codex --prompt task.txt --max-depth 2
+```
+</CodeGroup>
+
+Reducing `--max-depth` limits how deeply the agent can recursively decompose tasks. Useful for simpler tasks or to reduce execution time.
+
+## Understanding Agent Behavior
+
+### Discovery Phase
+
+When coderlm launches, the agent:
+
+1. **Reads the task file**: `cat task.txt`
+2. **Discovers files**: Uses `fd` or `find` to locate relevant files
+3. **Checks scope**: Uses `wc -l` and `eza --tree` to understand file counts and directory structure
+4. **Samples files**: Uses `head -n 50` to peek at file structure before reading fully
+
+### Exploration Phase
+
+The agent explores strategically:
+
+- **Targeted searches**: Uses `rg "pattern"` to search file contents
+- **AST-aware queries**: Uses `ast-grep` for structural code searches
+- **Metadata checks**: Uses `eza` to see file sizes, permissions, timestamps
+
+### Decomposition Phase
+
+For large file sets (over 20 files), the agent spawns sub-agents:
+
+```bash
+# Agent creates temporary task files for sub-agents
+_f=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+printf '%s' 'Analyze src/utils/ for bugs' > "$_f"
+coderlm codex --prompt "$_f" --max-depth 2
+```
+
+Each sub-agent operates independently with its own context window.
+
+### Aggregation Phase
+
+The parent agent collects results from all sub-agents and synthesizes a final answer that addresses the original task.
+
+## Context Guards in Action
+
+### Automatic Truncation
+
+When commands produce large output, `bashrlm.sh` automatically truncates:
+
+```bash
+$ cat large-file.json
+{"users": [{"id": 1, "name": "Alice"}, ...
+
+[TRUNCATED — showing 2000 of 15000 chars, first and last 1000]
+
+... {"id": 999, "name": "Zoe"}]}
+```
+
+The agent sees the beginning and end, understanding the structure without filling its context.
+
+### Bypassing Truncation
+
+Agents can save full output to files:
+
+```bash
+# Full output saved to file (no truncation)
+cat large-file.json > /tmp/data.json
+
+# Then process the file
+jq '.users | length' /tmp/data.json
+```
+
+Context guards detect file redirects and skip truncation automatically.
+
+### Guarded Commands
+
+These commands have automatic truncation:
+
+- **File reading**: `cat`, `less`
+- **Search**: `grep`, `rg` (ripgrep), `ast-grep`
+- **Text processing**: `awk`, `sed`
+- **File listing**: `find`, `tree`, `ls`
+- **Network**: `curl`, `wget`
+- **Data processing**: `jq`, `diff`
+
+## Advanced Usage Patterns
+
+### Multi-Step Tasks
+
+<CodeGroup>
+```bash task.txt
+cat > task.txt <<'EOF'
+1. Find all functions in src/ that are exported but never imported
+2. Generate a report listing each unused export with file location
+3. Save the report to unused-exports.txt
+EOF
+```
+
+```bash coderlm
+coderlm codex --prompt task.txt
+```
+</CodeGroup>
+
+The agent will:
+- Use `ast-grep` to find all exports
+- Use `rg` to search for imports across the codebase
+- Cross-reference to identify unused exports
+- Generate and save the report
+
+### Repository-Wide Analysis
+
+<CodeGroup>
+```bash task.txt
+cat > task.txt <<'EOF'
+Analyze the entire repository and provide:
+- Directory structure overview
+- Main technologies and frameworks used
+- Key entry points and configuration files
+- Notable patterns or architectural decisions
+EOF
+```
+
+```bash coderlm
+coderlm codex --prompt task.txt --max-depth 3
+```
+</CodeGroup>
+
+### Performance Optimization
+
+<CodeGroup>
+```bash task.txt
+echo "Identify performance bottlenecks in src/ — look for N+1 queries, inefficient loops, redundant computations" > task.txt
+```
+
+```bash coderlm
+coderlm codex --prompt task.txt
+```
+</CodeGroup>
+
+## Tips for Effective Tasks
+
+<AccordionGroup>
+  <Accordion title="Be Specific">
+    ✅ Good: "Find all React components in src/components/ that don't use TypeScript"
+    
+    ❌ Bad: "Check the components"
+  </Accordion>
+  
+  <Accordion title="Scope Appropriately">
+    ✅ Good: "Analyze error handling in src/api/"
+    
+    ❌ Bad: "Fix everything wrong with the codebase"
+  </Accordion>
+  
+  <Accordion title="Use File Paths">
+    ✅ Good: "Find TODO comments in src/ and tests/"
+    
+    ❌ Bad: "Find TODO comments" (agent has to guess where to look)
+  </Accordion>
+  
+  <Accordion title="Break Down Complex Tasks">
+    For very complex tasks, create multiple task files and run coderlm sequentially:
+    
+    ```bash
+    coderlm codex --prompt phase1-discovery.txt
+    coderlm codex --prompt phase2-analysis.txt
+    coderlm codex --prompt phase3-recommendations.txt
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Common Patterns
+
+### Pattern: Static Analysis
+
+```bash
+echo "Find all functions with >50 lines in src/" > task.txt
+coderlm codex --prompt task.txt
+```
+
+### Pattern: Dependency Audits
+
+```bash
+echo "List all external dependencies and identify any that are outdated or have known vulnerabilities" > task.txt
+coderlm codex --prompt task.txt
+```
+
+### Pattern: Documentation Generation
+
+```bash
+echo "Generate API documentation for all public functions in src/api/" > task.txt
+coderlm codex --prompt task.txt
+```
+
+### Pattern: Refactoring Recommendations
+
+```bash
+echo "Identify duplicated code in src/ and suggest refactoring opportunities" > task.txt
+coderlm codex --prompt task.txt
+```
+
+## Troubleshooting
+
+### Agent doesn't find files
+
+**Problem**: Agent reports "no files found" when files clearly exist.
+
+**Solution**: Make sure your task file specifies the correct directory:
+```bash
+echo "Find TypeScript files in ./src/" > task.txt
+coderlm codex --prompt task.txt
+```
+
+### Output is truncated
+
+**Problem**: You see `[TRUNCATED ...]` in the output.
+
+**Solution**: This is expected behavior from context guards. If you need full output, the agent should save to a file:
+```bash
+# In task.txt:
+echo "Search for errors in logs/ and save full results to errors.txt" > task.txt
+```
+
+### Too many sub-agents spawned
+
+**Problem**: Agent spawns excessive sub-agents, taking too long.
+
+**Solution**: Reduce `--max-depth`:
+```bash
+coderlm codex --prompt task.txt --max-depth 1
+```
+
+### Claude recursion errors
+
+**Problem**: Claude reports it cannot spawn nested sessions.
+
+**Solution**: Use `--allowedTools` to restrict tools:
+```bash
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="RLM Concepts" icon="book" href="/concepts/how-it-works">
+    Deep dive into how RLM works
+  </Card>
+  
+  <Card title="Context Guards" icon="shield" href="/concepts/context-guards">
+    Learn about bashrlm.sh and output truncation
+  </Card>
+  
+  <Card title="Advanced Strategies" icon="graduation-cap" href="/concepts/rlm-pattern">
+    Master recursive decomposition patterns
+  </Card>
+  
+  <Card title="CLI Reference" icon="code" href="/cli/command-reference">
+    Complete CLI options and flags
+  </Card>
+</CardGroup>

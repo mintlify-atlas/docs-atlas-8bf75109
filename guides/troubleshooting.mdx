@@ -1,0 +1,492 @@
+---
+title: Troubleshooting
+description: Common issues with coderlm and how to resolve them
+---
+
+## Common Issues
+
+### Context Overflow
+
+**Symptoms**: Agent output includes truncation warnings, agent seems confused or repetitive, tasks take unusually long.
+
+<Accordion title="Cause: Agent trying to read too many large files">
+  The agent loads large files directly into context instead of using targeted reads or decomposition.
+  
+  **How to diagnose**:
+  ```bash
+  # Check if agent is reading entire large files
+  # Look for commands like: cat huge-file.json
+  # Instead of: head -n 50 huge-file.json
+  ```
+  
+  **Solution 1: Improve task prompt**
+  ```text
+  Before analyzing any file:
+  1. Check size with wc -l filename
+  2. If over 500 lines, use head/tail or grep instead of cat
+  3. For JSON files over 1KB, use jq to extract specific sections
+  ```
+  
+  **Solution 2: Reduce max-depth**
+  ```bash
+  # Instead of default depth 3
+  coderlm codex --prompt task.txt --max-depth 2
+  ```
+  
+  **Solution 3: Narrow scope**
+  ```bash
+  # Instead of: "Analyze all code"
+  echo "Analyze authentication code in src/auth/" > task.txt
+  ```
+</Accordion>
+
+<Accordion title="Cause: Too many files in scope">
+  The task involves hundreds of files without proper decomposition.
+  
+  **Solution: Guide decomposition explicitly**
+  ```text
+  Find all API endpoints.
+  
+  Strategy:
+  1. First, list all route files
+  2. If more than 20 route files, process by service:
+     - auth service
+     - api service
+     - worker service
+  3. Spawn sub-agents for each service
+  ```
+</Accordion>
+
+<Accordion title="Cause: Context guards disabled or bypassed">
+  Someone disabled `BASHRLM_ENABLED` or used workarounds.
+  
+  **Verify guards are active**:
+  ```bash
+  # Check in your prompt file
+  cat > task.txt <<'EOF'
+  First, run: bashrlm_status
+  Then proceed with the task.
+  EOF
+  ```
+  
+  **Re-enable if needed**:
+  ```bash
+  export BASHRLM_ENABLED=1
+  coderlm codex --prompt task.txt
+  ```
+</Accordion>
+
+### Agent Hangs or Takes Too Long
+
+**Symptoms**: Agent runs for over 10 minutes with no output, recursive calls seem stuck.
+
+<Accordion title="Cause: Infinite or excessive recursion">
+  Agent spawning too many sub-agents or stuck in recursive loop.
+  
+  **Solution 1: Reduce max-depth**
+  ```bash
+  # Limit recursion depth
+  coderlm codex --prompt task.txt --max-depth 1
+  ```
+  
+  **Solution 2: Add explicit decomposition limits**
+  ```text
+  Find all TODO comments.
+  
+  Rules:
+  - Maximum 5 sub-agents total
+  - Only spawn sub-agent if directory has over 30 files
+  - Report progress after each directory
+  ```
+</Accordion>
+
+<Accordion title="Cause: Large search or grep operation">
+  Search matching too many files or producing huge output.
+  
+  **Solution: Add filtering to task prompt**
+  ```text
+  Find all error handling code:
+  1. Use rg --files-with-matches first to find relevant files
+  2. Count matches: rg -c "catch|Error"
+  3. If over 50 matches, narrow search:
+     - Focus on src/api/ and src/services/
+     - Ignore test files: --glob '!*.test.ts'
+  ```
+</Accordion>
+
+<Accordion title="Cause: Waiting on external command">
+  Agent running slow tests or builds.
+  
+  **Solution: Set timeouts in prompt**
+  ```text
+  After making changes, run tests:
+  - npm test -- --timeout=30000
+  - If tests take over 30s, report status and continue
+  ```
+</Accordion>
+
+### Incorrect or Incomplete Output
+
+**Symptoms**: Agent reports completion but results are wrong, missing files, or partial.
+
+<Accordion title="Cause: Agent stopped too early">
+  Task prompt was vague, so agent made assumptions.
+  
+  **Solution: Add explicit completeness criteria**
+  ```text
+  Find all API endpoints.
+  
+  Completeness check:
+  - Verify you've checked all directories under src/
+  - Count total endpoints found
+  - List any directories skipped and why
+  - If unsure, spawn sub-agent to verify
+  ```
+</Accordion>
+
+<Accordion title="Cause: Truncation hid relevant content">
+  Agent saw truncated output and missed important information.
+  
+  **Solution: Add size checks and iteration**
+  ```text
+  Find deprecated API usages:
+  1. Run: rg -c "deprecatedFunction" src/
+  2. If any file has over 10 matches, process that file separately
+  3. For large files, search by section:
+     - grep -n "deprecatedFunction" file | head -n 20
+     - Note line numbers, then read those specific ranges
+  ```
+</Accordion>
+
+<Accordion title="Cause: Sub-agents not aggregated properly">
+  Parent agent didn't collect or synthesize sub-agent results.
+  
+  **Solution: Require explicit aggregation**
+  ```text
+  Find all TODO comments.
+  
+  If you spawn sub-agents:
+  1. Save each sub-agent output to /tmp/todos_<dir>.txt
+  2. After all sub-agents complete:
+     - cat /tmp/todos_*.txt > /tmp/all_todos.txt
+     - Count: wc -l /tmp/all_todos.txt
+     - Deduplicate and sort
+  3. Present final aggregated results
+  ```
+</Accordion>
+
+### Recursion Depth Exceeded
+
+**Symptoms**: Error message about max-depth reached, tasks abort prematurely.
+
+<Accordion title="Cause: Default depth (3) insufficient">
+  Very large codebase needs deeper decomposition.
+  
+  **Solution: Increase max-depth carefully**
+  ```bash
+  # For codebases with over 500 files
+  coderlm codex --prompt task.txt --max-depth 4
+  ```
+  
+  <Warning>
+    Each additional depth level multiplies cost and time. Only use depth 4+ for extremely large codebases.
+  </Warning>
+</Accordion>
+
+<Accordion title="Cause: Poor decomposition strategy">
+  Agent creating too many tiny sub-tasks instead of appropriate chunks.
+  
+  **Solution: Guide chunking strategy**
+  ```text
+  Find all React components.
+  
+  Decomposition rules:
+  - Only decompose if >50 component files
+  - Each sub-agent should handle 15-25 components
+  - Don't create sub-agent for <10 components
+  ```
+</Accordion>
+
+### Agent Not Using Expected Tools
+
+**Symptoms**: Agent uses `find` instead of `fd`, `grep` instead of `rg`, doesn't spawn sub-agents.
+
+<Accordion title="Cause: Tools not available in environment">
+  Modern tools (`fd`, `rg`, `ast-grep`, etc.) not installed.
+  
+  **Check tool availability**:
+  ```bash
+  cat > task.txt <<'EOF'
+  First, verify available tools:
+  - command -v fd || echo "fd not found, will use find"
+  - command -v rg || echo "rg not found, will use grep"
+  - command -v ast-grep || echo "ast-grep not found"
+  
+  Then proceed with task.
+  EOF
+  ```
+  
+  **Install recommended tools**:
+  ```bash
+  # fd (faster find)
+  brew install fd      # macOS
+  apt install fd-find  # Ubuntu
+  
+  # ripgrep (faster grep)
+  brew install ripgrep
+  apt install ripgrep
+  
+  # ast-grep (structural search)
+  npm install -g @ast-grep/cli
+  ```
+</Accordion>
+
+<Accordion title="Cause: Agent lacks guidance">
+  System prompt mentions tools but agent doesn't know when to use them.
+  
+  **Solution: Specify tools in task prompt**
+  ```text
+  Find all TypeScript files with error handling.
+  
+  Approach:
+  1. Use fd to find all .ts files: fd -e ts src/
+  2. Use rg to search for error patterns: rg -l "try|catch|throw" src/
+  3. Use ast-grep for structural search if needed
+  ```
+</Accordion>
+
+### Claude-Specific Issues
+
+**Symptoms**: Errors about nested sessions, recursion attempts failing.
+
+<Accordion title="Cause: Claude cannot spawn nested Claude sessions">
+  Claude's architecture doesn't support recursive sub-agent spawning.
+  
+  **Solution: Disable recursion with --allowedTools**
+  ```bash
+  # Always use this flag with Claude
+  coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+  ```
+  
+  **Alternative: Use Codex or Gemini for recursive tasks**
+  ```bash
+  # If task needs decomposition, use a different agent
+  coderlm codex --prompt task.txt
+  ```
+</Accordion>
+
+<Accordion title="Cause: Task requires recursion but using Claude">
+  Large codebase (over 20 files) needs decomposition.
+  
+  **Solution 1: Narrow scope to avoid need for recursion**
+  ```bash
+  # Instead of entire codebase
+  echo "Fix type errors in src/auth/" > task.txt
+  coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+  ```
+  
+  **Solution 2: Switch to agent with recursion support**
+  ```bash
+  coderlm codex --prompt task.txt --max-depth 2
+  ```
+</Accordion>
+
+## Diagnostic Workflow
+
+When troubleshooting any issue:
+
+<Steps>
+  <Step title="Add Diagnostic Commands">
+    Modify your task prompt to include diagnostics:
+    
+    ```text
+    [Your original task]
+    
+    Diagnostic info to report:
+    1. Total files in scope: fd -t f | wc -l
+    2. bashrlm status: bashrlm_status
+    3. Available tools: command -v fd rg ast-grep
+    4. Current depth: echo $((3 - max_depth))
+    ```
+  </Step>
+
+  <Step title="Test with Minimal Scope">
+    Reduce to smallest possible scope:
+    
+    ```bash
+    # Test on single directory first
+    echo "Find TODOs in src/utils/" > task.txt
+    coderlm codex --prompt task.txt --max-depth 1
+    ```
+  </Step>
+
+  <Step title="Verify Context Guards">
+    Ensure bashrlm.sh is active:
+    
+    ```bash
+    cat > task.txt <<'EOF'
+    Run these commands and report output:
+    1. bashrlm_status
+    2. type cat  # Should show it's a function, not command
+    3. echo $BASH_ENV
+    EOF
+    
+    coderlm codex --prompt task.txt --max-depth 1
+    ```
+  </Step>
+
+  <Step title="Check Agent Execution">
+    Use --dry-run to see what would execute:
+    
+    ```bash
+    coderlm codex --prompt task.txt --dry-run
+    ```
+  </Step>
+
+  <Step title="Iterate and Refine">
+    Based on diagnostics, adjust:
+    - Reduce max-depth if excessive recursion
+    - Narrow scope if context overflow
+    - Add explicit tool usage if agent not using right tools
+    - Switch agents if hitting agent-specific limitations
+  </Step>
+</Steps>
+
+## Performance Optimization
+
+### Task is Too Slow
+
+<Accordion title="Reduce unnecessary work">
+  ```text
+  Find React components with missing PropTypes.
+  
+  Optimization:
+  1. First: fd "Component" src/ --exclude "*.test.*"
+  2. Only check files matching component naming pattern
+  3. Use rg -l "React.Component" to filter further
+  4. Skip node_modules, dist, build directories
+  ```
+</Accordion>
+
+<Accordion title="Use faster tools">
+  ```text
+  Find all imports from lodash:
+  
+  Use rg instead of grep:
+  - rg -l "from ['\"]lodash" src/
+  
+  Use fd instead of find:
+  - fd -e ts -e tsx src/
+  ```
+</Accordion>
+
+<Accordion title="Reduce sub-agent overhead">
+  ```bash
+  # If task doesn't need decomposition
+  coderlm codex --prompt task.txt --max-depth 1
+  ```
+</Accordion>
+
+### Task is Too Expensive (API Costs)
+
+<Accordion title="Minimize token usage">
+  - Use `--max-depth 1` or `2` instead of default `3`
+  - Narrow scope in task prompt
+  - Use grep/rg for finding, sub-agents only for analysis
+  - Avoid asking agent to "read all files"
+</Accordion>
+
+<Accordion title="Test with smaller scope first">
+  ```bash
+  # Test on single module
+  echo "Analyze auth module" > task.txt
+  coderlm codex --prompt task.txt
+  
+  # Then expand to full codebase
+  echo "Analyze all modules" > task.txt
+  coderlm codex --prompt task.txt
+  ```
+</Accordion>
+
+## Getting Help
+
+If you're still stuck:
+
+<Steps>
+  <Step title="Collect Diagnostic Information">
+    ```bash
+    # Agent and version
+    which coderlm
+    coderlm --help
+    
+    # Task prompt
+    cat task.txt
+    
+    # Environment
+    echo $BASH_ENV
+    bashrlm_status
+    
+    # Available tools
+    command -v fd rg ast-grep jq qsv eza
+    ```
+  </Step>
+
+  <Step title="Create Minimal Reproduction">
+    Simplify to smallest failing example:
+    
+    ```bash
+    # Minimal task that reproduces issue
+    echo "List all .ts files in src/" > minimal-task.txt
+    coderlm codex --prompt minimal-task.txt --max-depth 1
+    ```
+  </Step>
+
+  <Step title="Check Documentation">
+    - Review [Use Cases](/guides/use-cases) for when to use coderlm
+    - Review [Examples](/guides/examples) for similar tasks
+    - Review [Best Practices](/guides/best-practices) for optimization tips
+  </Step>
+
+  <Step title="Report Issue">
+    Open an issue on GitHub with:
+    - Diagnostic information from Step 1
+    - Minimal reproduction from Step 2
+    - What you expected vs. what happened
+    - Output/error messages
+  </Step>
+</Steps>
+
+## Summary
+
+<Accordion title="Context Overflow">
+  - ✅ Improve task prompt with size checks
+  - ✅ Reduce max-depth
+  - ✅ Narrow scope
+  - ✅ Verify context guards active
+</Accordion>
+
+<Accordion title="Agent Hangs">
+  - ✅ Reduce max-depth to limit recursion
+  - ✅ Add explicit decomposition limits
+  - ✅ Filter searches to reduce matches
+  - ✅ Set timeouts for external commands
+</Accordion>
+
+<Accordion title="Incorrect Output">
+  - ✅ Add completeness criteria to prompt
+  - ✅ Check for truncation issues
+  - ✅ Require explicit aggregation
+  - ✅ Add iteration for large result sets
+</Accordion>
+
+<Accordion title="Recursion Depth Exceeded">
+  - ✅ Increase max-depth (carefully)
+  - ✅ Improve decomposition strategy
+  - ✅ Guide chunking in task prompt
+</Accordion>
+
+<Accordion title="Claude Issues">
+  - ✅ Always use `--allowedTools "Bash,Edit"`
+  - ✅ Narrow scope to avoid recursion need
+  - ✅ Switch to Codex/Gemini for large tasks
+</Accordion>

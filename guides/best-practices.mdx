@@ -1,0 +1,441 @@
+---
+title: Best Practices
+description: Guidelines for getting the best results from coderlm
+---
+
+## Writing Effective Task Prompts
+
+The quality of your task prompt directly impacts the agent's effectiveness. Follow these guidelines:
+
+### Be Specific and Structured
+
+<Accordion title="Good: Clear objectives with deliverables">
+  ```bash
+  cat > task.txt <<'EOF'
+  Security audit for authentication code:
+  1. Find all password handling code
+  2. Check for proper hashing (bcrypt, argon2)
+  3. Verify no plaintext password storage
+  4. Check session management security
+  
+  Output:
+  - List of files reviewed
+  - Any vulnerabilities found (file:line)
+  - Severity rating for each issue
+  EOF
+  
+  coderlm codex --prompt task.txt
+  ```
+  
+  **Why it works**: Clear steps, specific criteria, defined output format.
+</Accordion>
+
+<Accordion title="Bad: Vague and open-ended">
+  ```bash
+  echo "Check the code for security problems" > task.txt
+  coderlm codex --prompt task.txt
+  ```
+  
+  **Why it fails**: No scope, no criteria for what counts as a "problem", no output format.
+</Accordion>
+
+### Include Context and Constraints
+
+<Steps>
+  <Step title="Define Scope">
+    Tell the agent where to look:
+    
+    ```text
+    Analyze error handling in src/api/ and src/services/
+    (ignore test files and generated code)
+    ```
+    
+    This prevents wasted work on irrelevant files.
+  </Step>
+
+  <Step title="Specify Standards">
+    Reference conventions or patterns:
+    
+    ```text
+    All API routes should follow our standard pattern:
+    - Input validation using Joi schemas
+    - Try/catch with centralized error handler
+    - Structured logging for failures
+    
+    Find routes that don't follow this pattern.
+    ```
+    
+    The agent can now compare against concrete criteria.
+  </Step>
+
+  <Step title="Set Verification Steps">
+    Tell the agent how to validate its work:
+    
+    ```text
+    After making changes:
+    1. Run npm test
+    2. Run tsc --noEmit
+    3. Report any failures before continuing
+    ```
+    
+    This ensures quality and catches issues early.
+  </Step>
+</Steps>
+
+### Structure for Decomposition
+
+Help the agent decompose effectively:
+
+```text
+Find all deprecated API usages:
+
+1. Search for deprecated functions (check deprecation.md for list)
+2. For each deprecated function:
+   a. Find all call sites
+   b. Identify the recommended replacement
+   c. Assess migration complexity
+3. Prioritize by usage frequency
+4. Generate migration checklist
+
+If more than 20 files use deprecated APIs, process by directory.
+```
+
+<Tip>
+  The phrase "If more than N files, process by X" guides the agent's decomposition strategy explicitly.
+</Tip>
+
+## Choosing the Right Agent
+
+### OpenAI Codex (Recommended)
+
+**Best for**: Large codebases, complex analysis, tasks requiring deep recursion
+
+```bash
+coderlm codex --prompt task.txt --max-depth 2
+```
+
+**Strengths**:
+- ✅ Full recursion support
+- ✅ Excellent code understanding
+- ✅ Good at following structured prompts
+- ✅ Fast execution
+
+**When to use**:
+- Codebases over 50 files
+- Tasks naturally decomposable by directory or concern
+- Need for multiple levels of sub-agents
+
+### Google Gemini
+
+**Best for**: Fast exploration, medium-sized codebases
+
+```bash
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+```
+
+**Strengths**:
+- ✅ Recursion support
+- ✅ Very fast
+- ✅ Good at high-level summaries
+
+**When to use**:
+- Quick codebase exploration
+- Architecture analysis
+- When speed matters more than depth
+
+### Claude
+
+**Best for**: Small-medium tasks, high-quality edits
+
+```bash
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+**Strengths**:
+- ✅ Excellent code editing
+- ✅ Strong reasoning
+- ✅ Good error handling
+
+**Limitations**:
+- ❌ Cannot spawn nested Claude sessions
+- ❌ Must use `--allowedTools` to disable recursion
+
+**When to use**:
+- Tasks with under 20 files
+- Need high-quality code modifications
+- Single-pass analysis
+
+<Warning>
+  Always include `--allowedTools "Bash,Edit"` when using Claude to prevent recursion attempts.
+</Warning>
+
+## Optimizing for Large Codebases
+
+### Start with Discovery
+
+Don't jump straight to analysis. Guide the agent to explore first:
+
+```text
+Phase 1 - Discovery:
+1. List all directories in src/
+2. Count files per directory
+3. Identify file naming conventions
+4. Sample 2-3 files per directory to understand structure
+
+Phase 2 - Analysis:
+(proceed based on what you found in Phase 1)
+```
+
+### Use Appropriate Max Depth
+
+| Codebase Size | Recommended --max-depth | Rationale |
+|---------------|-------------------------|------------|
+| Under 20 files | 1 | No decomposition needed |
+| 20-100 files | 2 | One level of decomposition |
+| 100-500 files | 3 (default) | Two levels of decomposition |
+| over 500 files | 3-4 | Deep decomposition, use sparingly |
+
+```bash
+# Small codebase
+coderlm codex --prompt task.txt --max-depth 1
+
+# Medium codebase (default is fine)
+coderlm codex --prompt task.txt
+
+# Large codebase
+coderlm codex --prompt task.txt --max-depth 3
+```
+
+<Tip>
+  Start with `--max-depth 2` and increase only if the agent reports being overwhelmed by file count.
+</Tip>
+
+### Leverage Context Guards
+
+The agent learns to work within context limits. Trust `bashrlm.sh` to handle truncation:
+
+**What the agent does automatically**:
+- Checks file size before reading (`wc -l file.txt`)
+- Uses targeted reads (`head -n 50`, `sed -n '100,200p'`)
+- Prefers search over full reads (`grep -n pattern file`)
+- Saves intermediate results to temp files
+
+**What you should do**:
+- Don't disable context guards
+- Don't ask the agent to "read all files"
+- Let the agent discover strategically
+
+### Guide Decomposition Strategy
+
+Explicitly suggest how to break down the work:
+
+```text
+Find all database query performance issues.
+
+Decomposition strategy:
+- Process each microservice separately (auth, api, worker)
+- Within each service, focus on:
+  1. N+1 query patterns
+  2. Missing indexes
+  3. Large result sets without pagination
+
+Spawn sub-agents per service if needed.
+```
+
+## Working with Context Guards
+
+### Understanding Truncation
+
+The bundled `bashrlm.sh` script truncates output from high-output commands:
+
+```bash
+# These commands are automatically guarded:
+cat large-file.txt    # Truncated to 2000 chars (head+tail mode)
+grep pattern *.ts     # Truncated if many matches
+rg "TODO" src/        # Truncated if many matches
+jq . huge.json        # Truncated if output large
+find . -name "*.js"   # Truncated if many files
+```
+
+**What the agent sees**:
+```
+[first 1000 chars of output]
+
+[TRUNCATED — showing 2000 of 15000 chars, first and last 1000]
+
+[last 1000 chars of output]
+```
+
+### Best Practices with Guards
+
+<Steps>
+  <Step title="Check Size First">
+    Agent learns to check before reading:
+    
+    ```bash
+    wc -l file.txt        # Check line count
+    wc -c file.json       # Check byte size
+    rg -c "pattern" src/  # Count matches
+    ```
+  </Step>
+
+  <Step title="Use Targeted Reads">
+    Instead of reading entire files:
+    
+    ```bash
+    head -n 50 file.txt           # First 50 lines
+    tail -n 50 file.txt           # Last 50 lines
+    sed -n '100,150p' file.txt    # Lines 100-150
+    grep -A 2 -B 2 "pattern" file # Pattern with context
+    jq '.metadata' huge.json      # Specific section
+    ```
+  </Step>
+
+  <Step title="Save Intermediate Results">
+    Redirect to files bypasses truncation:
+    
+    ```bash
+    # Full output saved, no truncation
+    rg "TODO" src/ > /tmp/todos.txt
+    wc -l /tmp/todos.txt
+    head -n 20 /tmp/todos.txt
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+  Never ask the agent to circumvent guards using `/bin/cat`, `$(< file)`, or scripting workarounds. This breaks the RLM pattern.
+</Warning>
+
+## Prompt Patterns
+
+### Inventory and Report
+
+```text
+Inventory all React components in src/components/:
+- Component name
+- Props interface
+- State usage (hooks)
+- External dependencies
+
+Output as markdown table.
+```
+
+### Find and Fix
+
+```text
+Find and fix ESLint errors in src/:
+1. Run eslint src/ to get error list
+2. For each error:
+   a. Read the file
+   b. Fix the specific issue
+   c. Run eslint on that file to verify
+3. Report final status
+
+Stop if any fix causes tests to fail.
+```
+
+### Analyze and Recommend
+
+```text
+Analyze performance of database queries in src/models/:
+1. Find all query definitions
+2. Check for:
+   - Missing indexes on WHERE clauses
+   - N+1 query patterns
+   - SELECT * usage
+   - Missing pagination
+3. For each issue:
+   - Severity: high/medium/low
+   - Current implementation
+   - Recommended fix
+   - Estimated impact
+```
+
+### Compare and Migrate
+
+```text
+Migrate from moment.js to date-fns:
+1. Find all moment imports and usages
+2. For each usage, provide date-fns equivalent
+3. Update imports
+4. Run tests after each file
+5. Update package.json when complete
+
+Common mappings:
+- moment() → new Date()
+- moment(str) → parseISO(str)
+- .format() → format(date, pattern)
+- .add() → add(date, { days: N })
+```
+
+## Debugging Tasks
+
+### Add Verbosity to Your Prompt
+
+```text
+Find all TODO comments in src/.
+
+Before starting:
+1. Show directory structure of src/
+2. Count total files
+3. Estimate if decomposition is needed
+
+During execution:
+- Report progress for each directory processed
+- Show sample findings as you go
+
+Final output:
+- Total TODO count
+- Grouped by file
+- Top 5 most critical (based on context)
+```
+
+### Test with Dry Run
+
+```bash
+coderlm codex --prompt task.txt --dry-run
+```
+
+Shows the command that would be executed without running it.
+
+### Start Simple, Then Expand
+
+```bash
+# Start with narrow scope
+echo "Find TODO comments in src/utils/" > task.txt
+coderlm codex --prompt task.txt --max-depth 1
+
+# Then expand once you verify it works
+echo "Find TODO comments in src/" > task.txt
+coderlm codex --prompt task.txt
+```
+
+## Summary
+
+<Accordion title="Task Prompts">
+  - ✅ Be specific with objectives and deliverables
+  - ✅ Include scope, standards, and verification steps
+  - ✅ Structure for natural decomposition
+  - ✅ Guide the agent's exploration strategy
+</Accordion>
+
+<Accordion title="Agent Selection">
+  - ✅ Codex for large codebases and recursion
+  - ✅ Gemini for fast exploration
+  - ✅ Claude for small tasks with `--allowedTools`
+</Accordion>
+
+<Accordion title="Large Codebases">
+  - ✅ Start with discovery phase
+  - ✅ Use appropriate `--max-depth` (2-3 for most tasks)
+  - ✅ Trust context guards to prevent overflow
+  - ✅ Suggest decomposition strategy explicitly
+</Accordion>
+
+<Accordion title="Context Guards">
+  - ✅ Let the agent check sizes first
+  - ✅ Use targeted reads (head, tail, grep)
+  - ✅ Save intermediate results to temp files
+  - ❌ Never circumvent guards
+</Accordion>

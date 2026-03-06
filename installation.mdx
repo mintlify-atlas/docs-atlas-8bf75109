@@ -1,0 +1,268 @@
+---
+title: Installation
+description: Install coderlm via npm, bun, or pypi with global or ephemeral execution
+---
+
+## Overview
+
+coderlm is available on both **npm** and **PyPI**, giving you flexibility to install via your preferred package manager. You can run it ephemerally without installation or install it globally for repeated use.
+
+<Note>
+  coderlm requires an underlying agent (like `codex`, `gemini-cli`, or `claude`) to be installed separately. See [Supported Agents](#supported-agents) below.
+</Note>
+
+## Quick Install
+
+<CodeGroup>
+```bash npm (global)
+npm install -g coderlm
+```
+
+```bash bun (global)
+bun install -g coderlm
+```
+
+```bash uv (global)
+uv tool install coderlm
+```
+
+```bash pipx (global)
+pipx install coderlm
+```
+</CodeGroup>
+
+## Ephemeral Execution
+
+Run coderlm without installing it globally using package runners:
+
+<CodeGroup>
+```bash npx
+npx coderlm@latest codex --prompt task.txt
+```
+
+```bash bunx
+bunx coderlm@latest codex --prompt task.txt
+```
+
+```bash uvx
+uvx coderlm codex --prompt task.txt
+```
+
+```bash pipx run
+pipx run coderlm codex --prompt task.txt
+```
+</CodeGroup>
+
+<Note>
+  Ephemeral execution is great for trying out coderlm or running it in CI/CD pipelines without polluting the global environment.
+</Note>
+
+## Installation Methods
+
+### npm / bun
+
+Install from the npm registry:
+
+<Steps>
+  <Step title="Install globally">
+    ```bash
+    npm install -g coderlm
+    ```
+    
+    Or with bun:
+    ```bash
+    bun install -g coderlm
+    ```
+  </Step>
+  
+  <Step title="Verify installation">
+    ```bash
+    coderlm --help
+    ```
+    
+    Expected output:
+    ```
+    Usage: coderlm <command> --prompt <file> [--max-depth N]
+    
+    Process large codebases using the RLM (Recursive Language Model) pattern.
+    ```
+  </Step>
+</Steps>
+
+### PyPI (uv / pipx)
+
+Install from PyPI using `uv` or `pipx`:
+
+<Steps>
+  <Step title="Install via uv (recommended)">
+    ```bash
+    uv tool install coderlm
+    ```
+    
+    This installs coderlm in an isolated environment managed by `uv`.
+  </Step>
+  
+  <Step title="Or install via pipx">
+    ```bash
+    pipx install coderlm
+    ```
+    
+    `pipx` installs coderlm in its own virtual environment.
+  </Step>
+  
+  <Step title="Verify installation">
+    ```bash
+    coderlm --help
+    ```
+  </Step>
+</Steps>
+
+<Warning>
+  Both `uv` and `pipx` install tools in isolated environments, preventing dependency conflicts with your system Python packages.
+</Warning>
+
+## Supported Agents
+
+coderlm requires an underlying coding agent to be installed. Here's how to install each supported agent:
+
+### OpenAI Codex (Recommended)
+
+```bash
+npm install -g codex-cli
+# or
+bun install -g codex-cli
+```
+
+**Usage with coderlm:**
+```bash
+coderlm codex --prompt task.txt
+```
+
+### Google Gemini CLI
+
+```bash
+bun install -g @google/gemini-cli
+```
+
+**Usage with coderlm:**
+```bash
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+```
+
+<Note>
+  Gemini CLI requires `bun` and must be invoked with `bunx --bun` to ensure proper execution.
+</Note>
+
+### Claude Code
+
+```bash
+npm install -g @anthropic-ai/claude-code
+# or follow installation instructions from Anthropic
+```
+
+**Usage with coderlm:**
+```bash
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+<Warning>
+  Claude Code cannot spawn nested Claude sessions, so recursive decomposition is limited. Use `--allowedTools` to restrict available tools.
+</Warning>
+
+### Custom CLI Agent
+
+Any CLI agent that accepts prompts can be used:
+
+```bash
+coderlm my-custom-agent --prompt task.txt
+```
+
+coderlm will pass the combined system prompt + task as a single argument to your agent.
+
+## Verifying Installation
+
+After installation, verify coderlm is working:
+
+<Steps>
+  <Step title="Check version">
+    ```bash
+    coderlm --help
+    ```
+  </Step>
+  
+  <Step title="Create a test task">
+    ```bash
+    echo "List all files in the current directory" > test-task.txt
+    ```
+  </Step>
+  
+  <Step title="Run coderlm">
+    ```bash
+    coderlm codex --prompt test-task.txt
+    ```
+    
+    (Replace `codex` with your installed agent)
+  </Step>
+</Steps>
+
+If coderlm executes successfully and the agent lists files, your installation is complete!
+
+## Package Details
+
+<CardGroup cols={2}>
+  <Card title="npm Package" icon="npm" href="https://www.npmjs.com/package/coderlm">
+    View on npm registry
+  </Card>
+  
+  <Card title="PyPI Package" icon="python" href="https://pypi.org/project/coderlm/">
+    View on PyPI
+  </Card>
+</CardGroup>
+
+**Package Information:**
+- **Version**: 1.0.0
+- **License**: MIT
+- **Repository**: [github.com/zenbase-ai/coderlm](https://github.com/zenbase-ai/coderlm)
+
+## Troubleshooting
+
+### Command not found after installation
+
+**npm/bun:**
+```bash
+# Ensure npm/bun global bin is in PATH
+echo $PATH | grep -o "$(npm config get prefix)/bin"
+```
+
+**uv:**
+```bash
+# Ensure uv tools bin is in PATH
+echo $PATH | grep -o "$HOME/.local/bin"
+```
+
+### Agent not found
+
+If coderlm reports that the agent command is not found:
+
+1. Verify the agent is installed: `which codex` (or your agent name)
+2. Install the agent using the instructions in [Supported Agents](#supported-agents)
+3. Ensure the agent's bin directory is in your `$PATH`
+
+### Permission errors
+
+If you encounter permission errors during global installation:
+
+```bash
+# npm - use sudo (not recommended) or configure npm prefix
+npm config set prefix ~/.npm-global
+export PATH=~/.npm-global/bin:$PATH
+
+# Then reinstall
+npm install -g coderlm
+```
+
+## Next Steps
+
+<Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+  Learn how to use coderlm with real examples
+</Card>

@@ -1,0 +1,260 @@
+---
+title: "Google Gemini"
+description: "Using Google Gemini CLI with coderlm"
+icon: "google"
+---
+
+Google Gemini is a powerful agent option for coderlm, supporting recursive sub-agents and fast execution with YOLO mode.
+
+## Installation
+
+Install the Gemini CLI via npm:
+
+```bash
+npm install -g @google/gemini-cli
+```
+
+Or use it directly with `bunx`:
+
+```bash
+bunx --bun @google/gemini-cli
+```
+
+<Note>
+  You'll need a Google AI API key configured in your environment.
+</Note>
+
+## Basic Usage
+
+Create a task file and run coderlm with Gemini:
+
+```bash
+echo "Find all TODO comments in src/" > task.txt
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+```
+
+<Tip>
+  Quote the full Gemini command if it contains spaces or flags.
+</Tip>
+
+## Command Pattern
+
+coderlm invokes Gemini using this pattern:
+
+```bash
+bunx --bun @google/gemini-cli -p "<combined_prompt>" --yolo
+```
+
+### Flags Explained
+
+- `-p`: Specifies the prompt to process
+- `--yolo`: Enables non-interactive, automatic execution mode
+
+<Info>
+  The `<combined_prompt>` includes the RLM system instructions and a reference to your task file.
+</Info>
+
+## Recursive Sub-agents
+
+Gemini fully supports recursive sub-agent calls, enabling divide-and-conquer strategies for large codebases.
+
+### Example: Multi-directory Analysis
+
+```bash
+cat > task.txt << 'EOF'
+Analyze test coverage across all packages and identify
+untested critical paths.
+EOF
+
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 3
+```
+
+Gemini will:
+1. Use `fd` to discover all package directories
+2. Spawn sub-agents for each package
+3. Each sub-agent analyzes its assigned package
+4. Results are synthesized into a comprehensive report
+
+### Sub-agent Invocation
+
+When Gemini decomposes work, it creates task files and calls itself recursively:
+
+```bash
+_f=$(mktemp /tmp/coderlm_task.XXXXXX.txt)
+printf '%s' 'Analyze test coverage in packages/core/' > "$_f"
+coderlm "bunx --bun @google/gemini-cli" --prompt "$_f" --max-depth 2
+```
+
+<Warning>
+  Sub-agents decrement `--max-depth` by 1. Set appropriate depth based on your codebase size.
+</Warning>
+
+## YOLO Mode
+
+The `--yolo` flag enables fully automatic, non-interactive operation:
+
+- No confirmation prompts
+- Automatic tool execution
+- Continuous processing until task completion
+
+<Note>
+  YOLO mode is required for RLM operation. coderlm automatically adds this flag when invoking Gemini.
+</Note>
+
+## Recommended Settings
+
+### For Large Codebases (over 100 files)
+
+```bash
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 3
+```
+
+- Three levels of decomposition
+- Handles hundreds to thousands of files
+- Optimal for monorepos and large projects
+
+### For Medium Codebases (20-100 files)
+
+```bash
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 2
+```
+
+- Two levels of decomposition
+- Balanced performance and thorough analysis
+
+### For Small Codebases (under 20 files)
+
+```bash
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 1
+```
+
+- Single-level execution
+- Fast, direct analysis without sub-agents
+
+## Capabilities
+
+### What Gemini Does Well
+
+- **Fast execution**: Bun runtime provides quick startup times
+- **Strategic discovery**: Uses `fd`, `rg`, and `ast-grep` for targeted file finding
+- **Iterative exploration**: Samples files with `head` before full reads
+- **Smart decomposition**: Divides work by directory, concern, or scope
+- **Context awareness**: Leverages `bashrlm.sh` guards to prevent overflow
+- **Flexible tooling**: Access to modern CLI tools like `eza`, `jq`, `qsv`
+
+### Limitations
+
+- Requires Google AI API access
+- Command syntax is more verbose (requires quoting)
+- Bun runtime dependency (can use npm alternative)
+
+## Example Workflows
+
+### Dependency Analysis
+
+```bash
+cat > task.txt << 'EOF'
+Identify all third-party dependencies used across the monorepo
+and flag any outdated or vulnerable packages.
+EOF
+
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 2
+```
+
+### Code Quality Audit
+
+```bash
+cat > task.txt << 'EOF'
+Find code quality issues:
+1. Functions longer than 50 lines
+2. Deeply nested conditionals (over 4 levels)
+3. Duplicate code blocks
+EOF
+
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 3
+```
+
+### Documentation Gap Analysis
+
+```bash
+echo "Find all exported functions without JSDoc comments" > task.txt
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+```
+
+## Context Guards
+
+Gemini automatically benefits from `bashrlm.sh` context guards:
+
+```bash
+# Without guards: overwhelms context with massive output
+rg "import" --json
+
+# With guards (automatic): truncated to manageable size
+rg "import" --json
+# [TRUNCATED — showing 2000 of 100000 chars, first and last 1000]
+```
+
+<Tip>
+  **Multi-step processing**: Pipe output to files to bypass truncation:
+  ```bash
+  rg "import" --json > /tmp/imports.json
+  jq -r '.data.lines.text' /tmp/imports.json | sort | uniq
+  ```
+</Tip>
+
+## Using with npx (Alternative)
+
+If you prefer npm over Bun:
+
+```bash
+coderlm "npx @google/gemini-cli" --prompt task.txt
+```
+
+Both invocations work identically; Bun is generally faster for startup time.
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Gemini CLI not found">
+    Install globally or use `bunx`/`npx` to run directly:
+    ```bash
+    npm install -g @google/gemini-cli
+    # or
+    bunx --bun @google/gemini-cli --version
+    ```
+  </Accordion>
+
+  <Accordion title="Bun runtime error">
+    Install Bun or switch to npx:
+    ```bash
+    curl -fsSL https://bun.sh/install | bash
+    # or use npx instead
+    coderlm "npx @google/gemini-cli" --prompt task.txt
+    ```
+  </Accordion>
+
+  <Accordion title="YOLO mode not activating">
+    coderlm automatically adds `--yolo`. If you see prompts, check that you're using the exact command pattern shown above.
+  </Accordion>
+
+  <Accordion title="Sub-agents spawning too many instances">
+    Reduce `--max-depth` to limit recursion levels:
+    ```bash
+    coderlm "bunx --bun @google/gemini-cli" --prompt task.txt --max-depth 2
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="RLM Pattern" icon="diagram-project" href="/concepts/rlm-pattern">
+  Learn about the Recursive Language Model approach.
+</Card>
+
+<Card title="Context Guards" icon="shield" href="/concepts/context-guards">
+  Understand how output truncation works.
+</Card>
+
+</CardGroup>

@@ -1,0 +1,173 @@
+---
+title: 'How It Works'
+description: 'Understanding the three-phase execution model that transforms any coding agent into an RLM'
+icon: 'gears'
+---
+
+coderlm transforms any coding agent into an RLM (Recursive Language Model) through a three-phase process that enables strategic file discovery and context management. This approach allows agents to work with large codebases without exhausting their context windows.
+
+## The Three-Phase Process
+
+<Steps>
+  <Step title="Build System Prompt">
+    coderlm constructs a comprehensive system prompt that teaches the agent the RLM pattern. This prompt includes:
+
+    - **Discovery and exploration strategies** using shell tools like `fd`, `rg`, and `ast-grep`
+    - **Decomposition instructions** for handling large file sets (over 20 files)
+    - **Aggregation guidelines** for combining sub-agent results
+    - **Context guard documentation** explaining output truncation behavior
+
+    ```bash title="src/coderlm:74-133"
+    read -r -d '' system_prompt <<SYSPROMPT || true
+    You are an RLM (Recursive Language Model). You answer queries about a codebase 
+    by discovering and exploring files through tool use. The codebase exists in your 
+    working directory — you must use tools to discover which files exist and inspect 
+    their contents.
+
+    You will work iteratively: discover, explore, analyze, decompose, and aggregate. 
+    Do NOT try to solve everything in one step.
+
+    ## Tools
+    Prefer these when available:
+    - fd — find files by name/pattern (faster alternative to find)
+    - rg (ripgrep) — search file contents by pattern
+    - ast-grep (sg) — structural code search (AST-aware)
+    - eza — list files with metadata (sizes, permissions, tree view)
+    - jq — query/transform JSON files
+    - qsv — query/transform CSV files
+    - head -n N / tail -n N / sed -n 'start,endp' — read file slices
+    - wc -l — line counts
+    - cat — read entire small files
+    ```
+
+    <Note>
+      The system prompt also includes the recursion budget (`--max-depth`) and embeds the full context guard instructions from `bashrlm.md`.
+    </Note>
+  </Step>
+
+  <Step title="Inject Context Guards">
+    coderlm activates automatic output truncation by setting the `BASH_ENV` environment variable to point to `bashrlm.sh`. This ensures every non-interactive bash subshell spawned by the agent has context guards active.
+
+    ```bash title="src/coderlm:138-147"
+    # Activate context guards in every non-interactive bash subshell the agent spawns
+    if [[ -f "$_bashrlm_script" ]]; then
+      if [[ -n "${BASH_ENV:-}" && "$BASH_ENV" != "$_bashrlm_script" ]]; then
+        _bashrlm_env_tmp=$(mktemp /tmp/.bashrlm_env.XXXXXX.sh)
+        printf '. "%s"\n. "%s"\n' "$BASH_ENV" "$_bashrlm_script" > "$_bashrlm_env_tmp"
+        export BASH_ENV="$_bashrlm_env_tmp"
+        trap 'rm -f "$_bashrlm_env_tmp"' EXIT
+      else
+        export BASH_ENV="$_bashrlm_script"
+      fi
+    fi
+    ```
+
+    <Info>
+      If a `BASH_ENV` is already set, coderlm chains both scripts together, preserving existing shell initialization while adding RLM context guards.
+    </Info>
+
+    The context guards wrap common high-output commands (`cat`, `grep`, `rg`, `jq`, `find`, `ls`, `curl`, etc.) with automatic truncation. See [Context Guards](/concepts/context-guards) for details.
+  </Step>
+
+  <Step title="Launch Agent">
+    coderlm launches the agent with agent-specific flags for non-interactive, autonomous execution. The task description is passed via a file reference rather than being embedded in the prompt.
+
+    ```bash title="src/coderlm:157-178"
+    _task_ref="Your task is stored in this file: $prompt
+    Read it first: cat \"$prompt\""
+
+    combined_prompt="<instructions>
+    ${system_prompt}
+    </instructions>
+    <task>
+    ${_task_ref}
+    </task>"
+
+    if [[ "$agent" == *claude* ]]; then
+      run "${_agent_cmd[@]}" -p \
+        --append-system-prompt "$system_prompt" \
+        --allowedTools "$allowed_tools" \
+        "$_task_ref"
+    elif [[ "$agent" == *codex* ]]; then
+      run "${_agent_cmd[@]}" exec --full-auto "$combined_prompt"
+    elif [[ "$agent" == *gemini* ]]; then
+      run "${_agent_cmd[@]}" -p "$combined_prompt" --yolo
+    else
+      run "${_agent_cmd[@]}" "$combined_prompt"
+    fi
+    ```
+
+    <Accordion title="Why pass the task as a file reference?">
+      Passing the task as a file reference rather than embedding it directly has two benefits:
+
+      1. **Consistency**: The agent reads the task using the same tool interface it uses for all other files
+      2. **Sub-agent compatibility**: Sub-agents spawned recursively can reference new task files created via `mktemp`
+    </Accordion>
+  </Step>
+</Steps>
+
+## Agent Detection
+
+coderlm detects the agent type and adapts its invocation:
+
+| Agent         | Detection Pattern | Flags                                          |
+| ------------- | ----------------- | ---------------------------------------------- |
+| Claude Code   | `*claude*`        | `-p --append-system-prompt --allowedTools`     |
+| OpenAI Codex  | `*codex*`         | `exec --full-auto`                             |
+| Google Gemini | `*gemini*`        | `-p --yolo`                                    |
+| Generic       | (fallback)        | Combined prompt passed as single argument      |
+
+<Note>
+  The agent detection uses glob pattern matching on the command name. For example, `coderlm codex --prompt task.txt` matches the `*codex*` pattern.
+</Note>
+
+## Execution Flow
+
+```mermaid
+graph TB
+    A[coderlm invoked] --> B[Parse arguments]
+    B --> C[Locate bashrlm.sh]
+    C --> D[Build system prompt]
+    D --> E[Embed bashrlm.md instructions]
+    E --> F[Set BASH_ENV to bashrlm.sh]
+    F --> G[Detect agent type]
+    G --> H[Launch agent with task file]
+    H --> I[Agent reads task]
+    I --> J[Agent uses shell tools]
+    J --> K{Output too large?}
+    K -->|Yes| L[bashrlm.sh truncates]
+    K -->|No| M[Full output returned]
+    L --> N[Agent continues]
+    M --> N
+    N --> O{Need to decompose?}
+    O -->|Yes| P[Spawn sub-agent]
+    P --> H
+    O -->|No| Q[Complete task]
+```
+
+## File Discovery
+
+coderlm locates the bundled `bashrlm.sh` script by resolving symlinks from the main script location:
+
+```bash title="src/coderlm:63-70"
+# Locate bundled bashrlm.sh, resolving symlinks (npm global install uses symlinks)
+_s="${BASH_SOURCE[0]}"
+[[ -L "$_s" ]] && { _t="$(readlink "$_s")"; [[ "$_t" != /* ]] && _t="$(dirname "$_s")/$_t"; _s="$_t"; }
+_bashrlm_script="$(cd "$(dirname "$_s")" && pwd)/bashrlm.sh"
+_bashrlm_prompt=""
+[[ -f "${_bashrlm_script%.*}.md" ]] && _bashrlm_prompt="$(cat "${_bashrlm_script%.*}.md")"
+unset _s _t
+```
+
+This ensures coderlm works correctly when installed globally via npm (which creates symlinks) or run directly from source.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="RLM Pattern" icon="repeat" href="/concepts/rlm-pattern">
+    Learn the discover, explore, decompose, aggregate workflow
+  </Card>
+  <Card title="Context Guards" icon="shield" href="/concepts/context-guards">
+    Understand automatic output truncation and redirect-aware behavior
+  </Card>
+</CardGroup>

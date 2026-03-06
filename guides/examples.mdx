@@ -1,0 +1,303 @@
+---
+title: Examples
+description: Practical examples of using coderlm for real-world coding tasks
+---
+
+## Basic Examples
+
+These examples demonstrate common coderlm usage patterns directly from the tool's documentation.
+
+### Finding TODO Comments
+
+The simplest use case - inventory technical debt across your codebase:
+
+```bash
+echo "Find all TODO comments in src/" > task.txt
+coderlm codex --prompt task.txt
+```
+
+**What happens**:
+1. Agent runs `rg -n "TODO" src/` to find all matches
+2. For large result sets (over 20 files), spawns sub-agents per directory
+3. Each sub-agent reads files with TODOs and extracts context
+4. Results are aggregated into a comprehensive list
+
+<Tip>
+  The agent automatically handles output truncation via `bashrlm.sh`, so even if there are hundreds of TODOs, it won't overflow its context.
+</Tip>
+
+### Fixing Type Errors
+
+When enabling strict TypeScript mode, fix errors systematically:
+
+```bash
+echo "Fix type errors in src/" > task.txt
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+```
+
+**What happens**:
+1. Agent runs `tsc --noEmit` to discover type errors
+2. Uses `Edit` tool to fix errors one by one
+3. Runs `tsc` after each batch to verify
+4. Reports final status
+
+<Warning>
+  Claude cannot spawn nested Claude sessions. Always use `--allowedTools "Bash,Edit"` to disable recursion when using Claude.
+</Warning>
+
+### Using Different Agents
+
+coderlm works with multiple agent types:
+
+```bash
+# Gemini CLI
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+
+# OpenAI Codex
+coderlm codex --prompt task.txt --max-depth 2
+
+# Claude (non-recursive)
+coderlm claude --prompt task.txt --allowedTools "Bash,Edit"
+
+# Custom agent
+coderlm my-custom-agent --prompt task.txt
+```
+
+## Advanced Examples
+
+### Codebase Architecture Analysis
+
+Understand how a new codebase is structured:
+
+```bash
+cat > task.txt <<'EOF'
+Analyze the architecture of this codebase:
+1. Identify main modules and their responsibilities
+2. Document inter-module dependencies
+3. Find entry points and core data flows
+4. Note any architectural patterns (MVC, hexagonal, etc.)
+EOF
+
+coderlm codex --prompt task.txt --max-depth 2
+```
+
+**Strategy the agent uses**:
+1. `fd` to discover directory structure
+2. `head -n 50` on key files (main.ts, index.ts, etc.) to understand entry points
+3. `rg "import|require"` to map dependencies
+4. Spawn sub-agents per module for detailed analysis
+5. Synthesize findings into architecture document
+
+### Security Audit
+
+Find potential security vulnerabilities by category:
+
+```bash
+cat > task.txt <<'EOF'
+Security audit for src/:
+- SQL injection risks (raw query construction)
+- XSS vulnerabilities (unsanitized HTML output)
+- Authentication bypasses (missing auth checks)
+- Hardcoded secrets (API keys, passwords)
+
+For each finding, provide:
+- File and line number
+- Severity (high/medium/low)
+- Brief explanation
+- Suggested fix
+EOF
+
+coderlm codex --prompt task.txt --max-depth 2
+```
+
+**Why coderlm excels here**:
+- Each sub-agent focuses on one vulnerability type
+- Pattern matching (`rg`) finds candidates quickly
+- Sub-agents analyze context to eliminate false positives
+- Results aggregated by severity
+
+### API Endpoint Documentation
+
+Generate comprehensive API docs from code:
+
+```bash
+cat > task.txt <<'EOF'
+Document all Express.js API endpoints in src/routes/:
+
+For each endpoint, extract:
+- HTTP method and path
+- Path parameters
+- Query parameters
+- Request body schema
+- Response format
+- Error codes
+- Authentication requirements
+
+Output as OpenAPI 3.0 YAML.
+EOF
+
+coderlm "bunx --bun @google/gemini-cli" --prompt task.txt
+```
+
+**Decomposition strategy**:
+1. `fd "route" src/` finds route files
+2. One sub-agent per route file (if over 20 files)
+3. Each sub-agent analyzes its routes in detail
+4. Parent agent combines into valid OpenAPI spec
+
+### Dependency Migration
+
+Migrate from one library to another across the codebase:
+
+```bash
+cat > task.txt <<'EOF'
+Migrate from lodash to native ES6 methods:
+1. Find all lodash usages
+2. Replace with ES6 equivalents:
+   - _.map → Array.map
+   - _.filter → Array.filter
+   - _.reduce → Array.reduce
+   - etc.
+3. Remove lodash from package.json if no longer used
+4. Run tests after each file to ensure no breakage
+EOF
+
+coderlm codex --prompt task.txt --max-depth 2 --allowedTools "Bash,Edit"
+```
+
+<Tip>
+  For tasks that modify files, explicitly mention running tests in the prompt to ensure the agent validates changes.
+</Tip>
+
+### Test Coverage Analysis
+
+Identify untested code:
+
+```bash
+cat > task.txt <<'EOF'
+Test coverage analysis:
+1. Find all source files in src/
+2. Check if corresponding test file exists in tests/
+3. For files with tests, check if all exported functions are tested
+4. Output:
+   - Files with no tests
+   - Functions missing test coverage
+   - Overall coverage percentage estimate
+EOF
+
+coderlm codex --prompt task.txt
+```
+
+**Workflow**:
+1. `fd \.ts$ src/` lists source files
+2. `fd -g "*test.ts" tests/` lists test files
+3. Sub-agents analyze each source file and corresponding test
+4. `ast-grep` can find exported functions
+5. Aggregate results into coverage report
+
+## Working with Context Guards
+
+The bundled `bashrlm.sh` script prevents output overflow:
+
+### Handling Large Files
+
+When the agent encounters large output:
+
+```bash
+# Instead of: cat huge-file.json
+# Agent learns to do:
+wc -l huge-file.json  # Check size first
+head -n 50 huge-file.json  # Sample beginning
+tail -n 50 huge-file.json  # Sample end
+jq '.metadata' huge-file.json  # Extract specific section
+```
+
+### Multi-Step Processing
+
+Context guards are redirect-aware - piping to files bypasses truncation:
+
+```bash
+# Save full output to file, then process
+curl -s https://api.example.com/data > /tmp/response.json
+jq '.results[0]' /tmp/response.json
+
+# Read files directly with tools that need them
+grep -n "pattern" src/main.ts  # NOT: cat src/main.ts | grep
+jq '.items' data.json  # NOT: cat data.json | jq
+```
+
+<Warning>
+  Don't circumvent guards with `/bin/cat`, `$(< file)`, or `python -c "print(open(f).read())"`. These break the agent's ability to handle large codebases.
+</Warning>
+
+## Controlling Recursion Depth
+
+### Shallow Exploration (--max-depth 1)
+
+No sub-agents, just strategic peeking:
+
+```bash
+echo "List all API endpoints and their HTTP methods" > task.txt
+coderlm codex --prompt task.txt --max-depth 1
+```
+
+Good for:
+- Quick inventories
+- Tasks where sub-agent overhead isn't justified
+- Testing your task prompt
+
+### Medium Depth (--max-depth 2, default: 3)
+
+Balanced approach for most tasks:
+
+```bash
+coderlm codex --prompt task.txt --max-depth 2
+```
+
+Good for:
+- 50-200 file codebases
+- Moderate complexity tasks
+- When you want decomposition without deep nesting
+
+### Deep Recursion (--max-depth 4+)
+
+For massive codebases only:
+
+```bash
+coderlm codex --prompt task.txt --max-depth 4
+```
+
+<Warning>
+  Deep recursion can be slow and expensive. Only use for codebases with over 500 files where you need multiple levels of decomposition.
+</Warning>
+
+## Combining with Shell Pipelines
+
+Post-process agent output using standard tools:
+
+```bash
+# Extract just the file paths
+coderlm codex --prompt task.txt | grep -oP '\w+\.ts' | sort -u
+
+# Count findings by severity
+coderlm codex --prompt security-audit.txt | grep -c "Severity: high"
+
+# Save structured output for later
+coderlm codex --prompt task.txt > findings.txt
+```
+
+## Summary
+
+coderlm excels at:
+- ✅ Large-scale code analysis (over 20 files)
+- ✅ Systematic refactoring across modules
+- ✅ Security and quality audits
+- ✅ Documentation generation from code
+- ✅ Architecture discovery and mapping
+
+Key techniques:
+- Write tasks to files, pass with `--prompt`
+- Let the agent discover files using `fd`/`rg`
+- Trust context guards to prevent overflow
+- Use appropriate `--max-depth` for your codebase size
+- Choose agents based on recursion needs (Codex/Gemini for recursion, Claude for single-pass)
